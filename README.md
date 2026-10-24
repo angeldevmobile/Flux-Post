@@ -152,38 +152,6 @@ Download the latest release from the [Releases page](https://github.com/angeldev
 
 ---
 
-## Architecture
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                        FLUX DESKTOP                         │
-│                                                             │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │               UI Layer (React + TypeScript)          │   │
-│  │                                                      │   │
-│  │  Request Builder, Response Viewer, Collections       │   │
-│  │  Environments, Tests, History, WS, SSE, Compare      │   │
-│  │  Load Test, Mock Server, Request Timeline            │   │
-│  └────────────────────────┬─────────────────────────────┘   │
-│                           │ Tauri IPC                        │
-│  ┌────────────────────────▼─────────────────────────────┐   │
-│  │               Core (Rust / Tauri 2.0)                │   │
-│  │                                                      │   │
-│  │   HTTP (reqwest), WebSocket, SSE streaming           │   │
-│  │   OAuth flows, AWS SigV4, mTLS                       │   │
-│  │   SQLite (history, session), YAML collections        │   │
-│  │   Claude API client (AI features)                    │   │
-│  │   Load test engine (tokio + semaphore)               │   │
-│  │   Mock HTTP server (axum, in-process)                │   │
-│  └──────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────┘
-         │                    │                  │
-   Local SQLite          .yaml files        Supabase
-   (history)            (collections)       (sync + auth)
-```
-
----
-
 ## Tech Stack
 
 | Layer | Technology |
@@ -200,7 +168,7 @@ Download the latest release from the [Releases page](https://github.com/angeldev
 | Local DB | SQLite via rusqlite (Rust) |
 | Collections format | YAML |
 | Auth + sync | Supabase |
-| AI | Claude API (Sonnet 4.6) |
+| AI | Claude API |
 
 ---
 
