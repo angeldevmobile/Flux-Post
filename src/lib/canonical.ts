@@ -39,4 +39,19 @@ export function canonicalJson(value: unknown): string {
   return JSON.stringify(canonical(value), null, 2) ?? "";
 }
 
+/** Huella corta del contenido (cyrb53). Para saber si algo cambio, no para seguridad. */
+export function fingerprint(value: unknown): string {
+  const text = canonicalJson(value);
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+
 export const sameContent = (a: unknown, b: unknown) => canonicalJson(a) === canonicalJson(b);

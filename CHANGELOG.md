@@ -5,7 +5,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/): version
 
 ---
 
-## [Unreleased]
+## [0.3.3] - 2026-12-27
 
 ### Added
 - Saving a request that came from a collection updates it. Until now Save always added another copy. Ctrl+S saves straight away, and the save menu also offers "Save as new". The name, tests and folder of the request are kept, and so is a path relative to the collection's base URL. If the saved request changed after you opened it, Flux asks before replacing it. Works for HTTP and gRPC.
@@ -19,6 +19,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/): version
 - Opening a saved request from Ctrl+K left out its auth, params, scripts and body type. It opens complete now.
 - Loading a request from history, or one of the examples, kept using the inherited auth and headers of the collection request that was open before.
 - Opening a gRPC request without payload or metadata kept those of the previous one.
+- A crash or power cut while a collection was being saved could leave its file cut short. The new version now replaces the old one only once it is completely written.
 
 ## [0.3.2] - 2026-12-27
 

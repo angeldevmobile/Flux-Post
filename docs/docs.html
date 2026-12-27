@@ -972,7 +972,7 @@
           </svg>
         </button>
         <a href="index.html" class="topbar-logo">Flux</a>
-        <span class="topbar-version">v0.3.2</span>
+        <span class="topbar-version">v0.3.3</span>
         <div class="topbar-sep"></div>
         <span class="topbar-title">Documentation</span>
       </div>
@@ -1465,9 +1465,9 @@
               <div class="step-num">3</div>
               <div class="step-body">
                 <div class="step-title">Save to a collection</div>
-                <div class="step-desc">Press the <strong>Save</strong> button (top-right of the request panel). Choose
-                  an existing collection or create a new one by typing a name. The request is saved as a YAML file on
-                  disk.</div>
+                <div class="step-desc">Press the <strong>Save</strong> button (top-right of the request panel) and choose
+                  a collection. The request is saved in its YAML file on disk. After that, <kbd>Ctrl</kbd> +
+                  <kbd>S</kbd> saves your changes to the same request.</div>
               </div>
             </div>
             <div class="step">
@@ -1505,6 +1505,31 @@
             <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/CHANGELOG.md" target="_blank"
               rel="noopener">CHANGELOG.md</a>.
           </p>
+
+          <h2>0.3.3</h2>
+
+          <h3>Save updates the request you opened</h3>
+          <p>Saving a request that came from a collection used to add another copy. Now it updates that request, and
+            <kbd>Ctrl</kbd> + <kbd>S</kbd> does it straight away. The save menu also has "Save as new". If the saved
+            request changed after you opened it, Flux asks before replacing it.</p>
+
+          <h3>Unticked rows are kept</h3>
+          <p>Headers, params, form fields, gRPC metadata and extractors that you untick are saved with the request, in a
+            separate <code>disabled</code> block that is never sent.</p>
+
+          <h3>Security</h3>
+          <p>Sharing a collection by link sent form fields such as <code>password</code> as they were written. They are
+            now replaced by variables. Links made with 0.3.2 keep the original value: if one of them had a credential
+            in a form field, revoke the link and change the credential.</p>
+
+          <h3>Fixes</h3>
+          <ul>
+            <li><kbd>Ctrl</kbd> + <kbd>K</kbd> opens saved requests with their auth, params and scripts, and finds the
+              ones inside folders.</li>
+            <li>A request loaded from history no longer keeps the inherited auth and headers of the one that was open
+              before.</li>
+            <li>A gRPC request without payload or metadata no longer shows those of the previous one.</li>
+          </ul>
 
           <h2>0.3.2</h2>
 

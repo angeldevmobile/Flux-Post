@@ -7,11 +7,12 @@ import { canEdit, useWorkspacesStore, type SyncStatus } from "@/stores/workspace
 import { useCollectionsStore } from "@/stores/collections";
 import { useConflictsStore, type Conflict } from "@/stores/conflicts";
 import {
-  createCollectionsDir, deleteYamlFile, loadCollections, saveCollection, setSaveInterceptor,
+  createCollectionsDir, deleteYamlFile, loadCollections, loadSyncState, saveCollection, saveSyncState,
+  setSaveInterceptor,
   type Collection,
 } from "@/lib/tauri";
 import { loadAllRoots, setWorkspaceRoot } from "@/lib/collectionRoots";
-import { sameContent } from "@/lib/canonical";
+import { fingerprint, sameContent } from "@/lib/canonical";
 import { sanitizeForShare, toImportable } from "@/lib/share";
 
 /**
@@ -25,6 +26,9 @@ import { sanitizeForShare, toImportable } from "@/lib/share";
  * Reglas que evitan perder trabajo:
  *  - Cada guardado marca la coleccion como pendiente ANTES de escribirla, y solo
  *    se desmarca cuando el servidor confirma.
+ *  - La marca va en un fichero junto a las colecciones: localStorage llega al
+ *    disco con segundos de retraso, y un cuelgue la perderia. Y aun asi manda la
+ *    coleccion: si no es lo ultimo que se sincronizo, hay cambios.
  *  - Se sube declarando sobre que version se edito. Si el servidor va por otra,
  *    no se pisa nada: decide el usuario.
  *  - Lo remoto solo se escribe encima de algo sin cambios pendientes.
@@ -34,7 +38,12 @@ import { sanitizeForShare, toImportable } from "@/lib/share";
 // Estado por workspace, en este equipo
 // ─────────────────────────────────────
 
-interface Entry { version: number | null; dirty: boolean }
+interface Entry {
+  version: number | null;
+  dirty: boolean;
+  /** Huella del fichero tal como quedo al sincronizarlo. */
+  hash?: string;
+}
 interface SyncState { cursor: number; entries: Record<string, Entry> }
 
 const store = useWorkspacesStore;
@@ -42,20 +51,39 @@ let baseDir = "";
 const sep = () => (baseDir.includes("\\") ? "\\" : "/");
 export const workspaceDir = (wsId: string) => `${baseDir}${sep()}${wsId}`;
 
-const stateKey = (wsId: string) => `flux-workspace-sync:${store.getState().userId}:${wsId}`;
+/** Por carpeta, que ya distingue a la persona. */
+const states = new Map<string, { state: SyncState; saved: string }>();
 
-function readState(wsId: string): SyncState {
+/** Hay que esperarla antes de leer o cambiar el estado de un workspace. */
+async function loadState(wsId: string): Promise<void> {
+  const dir = workspaceDir(wsId);
+  if (states.has(dir)) return;
+  const saved = await loadSyncState(dir);
+  if (states.has(dir)) return;
+  let state: SyncState = { cursor: 0, entries: {} };
   try {
-    const s = JSON.parse(localStorage.getItem(stateKey(wsId)) ?? "") as SyncState;
-    if (typeof s.cursor === "number" && s.entries) return s;
+    const s = JSON.parse(saved ?? "") as SyncState;
+    if (typeof s.cursor === "number" && s.entries) state = s;
   } catch { /* sin estado o corrupto: se empieza de cero, que solo cuesta volver a comparar */ }
-  return { cursor: 0, entries: {} };
+  states.set(dir, { state, saved: saved ?? "" });
 }
 
-function updateState(wsId: string, change: (s: SyncState) => void) {
-  const s = readState(wsId);
-  change(s);
-  localStorage.setItem(stateKey(wsId), JSON.stringify(s));
+const readState = (wsId: string): SyncState =>
+  states.get(workspaceDir(wsId))?.state ?? { cursor: 0, entries: {} };
+
+/** El cambio se ve al momento; la promesa termina cuando esta en el disco. */
+async function updateState(wsId: string, change: (s: SyncState) => void): Promise<void> {
+  const dir = workspaceDir(wsId);
+  const held = states.get(dir);
+  if (!held) return; // ya no se tiene acceso: no queda nada que apuntar
+  change(held.state);
+  await serial(`state:${dir}`, async () => {
+    if (states.get(dir) !== held) return;
+    const next = JSON.stringify(held.state);
+    if (next === held.saved) return;
+    await saveSyncState(dir, next);
+    held.saved = next;
+  });
 }
 const setEntry = (wsId: string, id: string, entry: Entry | null) =>
   updateState(wsId, s => { if (entry) s.entries[id] = entry; else delete s.entries[id]; });
@@ -135,8 +163,9 @@ function interceptSave(dir: string, col: Collection, write: () => Promise<void>)
   // delante quien edito, y entre medias puede llegar un cambio de otra persona.
   const base = readState(ws.id).entries[col.id]?.version ?? null;
   return disk(ws.id, async () => {
+    await loadState(ws.id);
     edits.set(k(ws.id, col.id), (edits.get(k(ws.id, col.id)) ?? 0) + 1);
-    setEntry(ws.id, col.id, { version: base, dirty: true });
+    await setEntry(ws.id, col.id, { version: base, dirty: true });
     await write();
     warnAboutSecrets(ws, col);
     scheduleSync(ws.id);
@@ -182,7 +211,10 @@ function showInStore(wsId: string, id: string, col: Collection | null) {
 async function writeRemote(wsId: string, remote: RemoteCollection) {
   const data = { ...remote.data!, id: remote.id, group: undefined };
   await saveCollection(workspaceDir(wsId), data, { raw: true });
-  setEntry(wsId, remote.id, { version: remote.version, dirty: false });
+  // La huella, de lo leido: al escribir se pierden los campos que esta version
+  // de Flux no conoce, y si no pareceria editado.
+  const written = (await loadCollections(workspaceDir(wsId))).find(c => c.id === remote.id);
+  await setEntry(wsId, remote.id, { version: remote.version, dirty: false, hash: fingerprint(written) });
   showInStore(wsId, remote.id, data);
 }
 
@@ -211,14 +243,14 @@ async function applyRemote(wsId: string, remote: RemoteCollection, locals: Map<s
       if (!entry) return;
       if (entry.dirty) {
         // Aqui hay cambios sin enviar: se conserva y se vuelve a subir.
-        setEntry(wsId, remote.id, { version: remote.version, dirty: true });
+        await setEntry(wsId, remote.id, { version: remote.version, dirty: true });
         toast.warning(`${local?.name ?? remote.id} was deleted by ${remote.updatedByName ?? "someone else"}`, {
           description: "You had changes that were not sent yet, so it was kept.",
         });
         return;
       }
       if (local) await deleteYamlFile(workspaceDir(wsId), `${remote.id}.yaml`);
-      setEntry(wsId, remote.id, null);
+      await setEntry(wsId, remote.id, null);
       showInStore(wsId, remote.id, null);
       return;
     }
@@ -226,17 +258,10 @@ async function applyRemote(wsId: string, remote: RemoteCollection, locals: Map<s
     if (entry?.version != null && remote.version <= entry.version && local) return;
     // Una version que subio este equipo no es un cambio de otra persona.
     if (entry?.dirty && remote.version === pushed.get(k(wsId, remote.id))) {
-      setEntry(wsId, remote.id, { version: remote.version, dirty: true });
+      await setEntry(wsId, remote.id, { version: remote.version, dirty: true });
       return;
     }
     if (!entry?.dirty) {
-      // Sin entrada pero con fichero: se perdio el estado de este equipo. Si
-      // no son iguales no se sabe cual es la buena, y se pregunta.
-      if (!entry && local && !sameContent(local, remote.data!)) {
-        setEntry(wsId, remote.id, { version: null, dirty: true });
-        raise(wsId, local, remote);
-        return;
-      }
       await writeRemote(wsId, remote);
       return;
     }
@@ -247,15 +272,31 @@ async function applyRemote(wsId: string, remote: RemoteCollection, locals: Map<s
   });
 }
 
-async function pull(wsId: string) {
-  const locals = new Map((await loadCollections(workspaceDir(wsId))).map(c => [c.id, c]));
-  // Un fichero borrado a mano se recupera: se olvida y se vuelve a pedir todo.
-  // Dentro del turno de disco, para no confundirlo con uno a medio guardar.
-  await disk(wsId, async () => {
-    const present = new Set((await loadCollections(workspaceDir(wsId))).map(c => c.id));
-    const lost = Object.keys(readState(wsId).entries).filter(id => !present.has(id));
-    if (lost.length > 0) updateState(wsId, s => { s.cursor = 0; for (const id of lost) delete s.entries[id]; });
+/** Pone el estado de acuerdo con los ficheros, que son los que mandan. */
+const reconcile = (ws: Workspace) => disk(ws.id, async () => {
+  await loadState(ws.id);
+  // Dentro del turno de disco, para no confundirse con uno a medio guardar.
+  const files = new Map((await loadCollections(workspaceDir(ws.id))).map(c => [c.id, c]));
+  await updateState(ws.id, s => {
+    // Uno borrado a mano se recupera: se olvida y se vuelve a pedir todo.
+    for (const id of Object.keys(s.entries)) {
+      if (!files.has(id)) { delete s.entries[id]; s.cursor = 0; }
+    }
+    // Quien no puede editar no tiene cambios que conservar.
+    if (!canEdit(ws)) return;
+    for (const [id, col] of files) {
+      if (!VALID_ID.test(id)) continue;
+      const entry = s.entries[id];
+      if (!entry) s.entries[id] = { version: null, dirty: true };
+      else if (!entry.dirty && entry.hash !== fingerprint(col)) entry.dirty = true;
+    }
   });
+});
+
+async function pull(ws: Workspace) {
+  const wsId = ws.id;
+  await reconcile(ws);
+  const locals = new Map((await loadCollections(workspaceDir(wsId))).map(c => [c.id, c]));
   // Una que no se pueda escribir no frena a las demas, pero tampoco se da por
   // recibida: el cursor se queda donde estaba y se vuelve a intentar.
   let failure: unknown = null;
@@ -266,7 +307,7 @@ async function pull(wsId: string) {
       try { await applyRemote(wsId, remote, locals); } catch (e) { failure ??= e; }
     }
     cursor = page.cursor;
-    if (!failure) updateState(wsId, s => { s.cursor = page.cursor; });
+    if (!failure) await updateState(wsId, s => { s.cursor = page.cursor; });
     if (!page.more) break;
   }
   if (failure) throw failure;
@@ -290,9 +331,10 @@ async function pushOne(wsId: string, id: string): Promise<void> {
 
     if (res.ok || (!res.remote.deleted && sameContent(data, res.remote.data!))) {
       const version = res.ok ? res.version : res.remote.version;
+      const hash = fingerprint(col);
       pushed.set(k(wsId, id), version);
       // Si se guardo otra vez mientras tanto, sigue pendiente, pero sobre esta.
-      await disk(wsId, async () => setEntry(wsId, id, { version, dirty: edits.get(k(wsId, id)) !== edit }));
+      await disk(wsId, async () => setEntry(wsId, id, { version, dirty: edits.get(k(wsId, id)) !== edit, hash }));
       return;
     }
     if (res.remote.deleted || res.remote.version === pushed.get(k(wsId, id))) {
@@ -321,7 +363,7 @@ export function syncWorkspace(wsId: string): Promise<void> {
     setStatus(wsId, "syncing");
     try {
       await createCollectionsDir(workspaceDir(wsId));
-      await pull(wsId);
+      await pull(ws);
       if (canEdit(ws)) {
         const pending = Object.entries(readState(wsId).entries).filter(([, e]) => e.dirty).map(([id]) => id);
         for (const id of pending) if (!inConflict(wsId, id)) await pushOne(wsId, id);
@@ -359,7 +401,7 @@ export async function deleteWorkspaceCollection(col: Collection): Promise<void> 
     }
     await disk(ws.id, async () => {
       await deleteYamlFile(workspaceDir(ws.id), `${col.id}.yaml`).catch(() => {});
-      setEntry(ws.id, col.id, null);
+      await setEntry(ws.id, col.id, null);
       showInStore(ws.id, col.id, null);
     });
   });
@@ -388,7 +430,7 @@ export async function resolveWorkspaceConflict(c: Conflict, side: "local" | "rem
     } else {
       // Declara que se ha visto lo del servidor: con esa base ya no es conflicto.
       // El fichero no se toca: puede tener cambios posteriores al aviso.
-      setEntry(wsId, c.id, { version: c.remoteVersion, dirty: true });
+      await setEntry(wsId, c.id, { version: c.remoteVersion, dirty: true });
     }
     useConflictsStore.getState().clear(c.id);
   });
@@ -421,6 +463,7 @@ const activeKey = () => `flux-workspace-active:${store.getState().userId}`;
 
 /** Ya no se tiene acceso: se quita la copia, salvo que haya cambios sin enviar. */
 async function dropLocalCopy(ws: Workspace) {
+  await reconcile(ws).catch(() => {});
   if (hasPending(ws.id)) {
     toast.warning(`You no longer have access to ${ws.name}`, {
       description: `You had changes that were not sent. Your copy is still in ${workspaceDir(ws.id)}`,
@@ -433,7 +476,9 @@ async function dropLocalCopy(ws: Workspace) {
     // Vale igual para quien se sale, para quien lo borra y para quien lo quitan.
     toast(`You are no longer in ${ws.name}`, { description: "Its collections were removed from this computer." });
   }
-  localStorage.removeItem(stateKey(ws.id));
+  const dir = workspaceDir(ws.id);
+  states.delete(dir);
+  await serial(`state:${dir}`, () => saveSyncState(dir, null)).catch(() => {});
 }
 
 function setList(list: Workspace[]) {
@@ -457,7 +502,10 @@ export const refreshWorkspaces = (): Promise<void> => listTurn(async () => {
 
 /** `null` vuelve a Personal. */
 export async function switchWorkspace(id: string | null): Promise<void> {
-  if (id) await createCollectionsDir(workspaceDir(id));
+  if (id) {
+    await createCollectionsDir(workspaceDir(id));
+    await loadState(id);
+  }
   store.setState({ activeId: id });
   setWorkspaceRoot(id ? workspaceDir(id) : null);
   if (store.getState().userId) localStorage.setItem(activeKey(), id ?? "");
@@ -511,6 +559,10 @@ export async function startWorkspaces(userId: string): Promise<void> {
     if (Array.isArray(cached)) store.setState({ list: cached });
   } catch { /* se pide al servidor */ }
   await refreshWorkspaces().catch(() => {});
+
+  // Solo se sincroniza el abierto y los que tengan algo pendiente: hay que saber
+  // cuales son tambien despues de un cierre brusco.
+  for (const ws of store.getState().list) await reconcile(ws).catch(() => {});
 
   const last = localStorage.getItem(activeKey());
   if (last && store.getState().list.some(w => w.id === last)) await switchWorkspace(last);

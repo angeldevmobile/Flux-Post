@@ -1117,8 +1117,35 @@ pub fn save_collection(dir: String, collection: CollectionOut) -> Result<(), Str
     };
 
     let content = serde_yaml::to_string(&yaml).map_err(|e| e.to_string())?;
-    fs::write(path, content).map_err(|e| e.to_string())?;
-    Ok(())
+    super::paths::write_atomic(&path, &content).map_err(|e| e.to_string())
+}
+
+/// Que version de cada coleccion de un workspace se sincronizo. Va en un
+/// fichero y no en localStorage porque el webview lo graba con segundos de
+/// retraso, y un cierre brusco lo dejaria por detras de las colecciones.
+const SYNC_STATE: &str = ".sync.json";
+
+#[tauri::command]
+pub fn load_sync_state(dir: String) -> Result<Option<String>, String> {
+    match fs::read_to_string(Path::new(&dir).join(SYNC_STATE)) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// `None` lo borra.
+#[tauri::command]
+pub fn save_sync_state(dir: String, content: Option<String>) -> Result<(), String> {
+    let path = Path::new(&dir).join(SYNC_STATE);
+    match content {
+        Some(c) => super::paths::write_atomic(&path, &c),
+        None => match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        },
+    }
+    .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -1150,6 +1177,22 @@ mod save_path_tests {
             expanded: true,
             group: group.map(Into::into),
         }
+    }
+
+    #[test]
+    fn sync_state_is_kept_next_to_the_collections_and_is_not_one() {
+        let dir = std::env::temp_dir().join(format!("flux_save_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        let before = load_sync_state(root.clone()).unwrap();
+        save_sync_state(root.clone(), Some("{}".into())).unwrap();
+        let saved = load_sync_state(root.clone()).unwrap();
+        let collections = load_collections(root.clone()).unwrap().len();
+        save_sync_state(root.clone(), None).unwrap();
+        save_sync_state(root.clone(), None).unwrap();
+        let after = load_sync_state(root).unwrap();
+        fs::remove_dir_all(&dir).ok();
+        assert_eq!((before, saved.as_deref(), collections, after), (None, Some("{}"), 0, None));
     }
 
     #[test]

@@ -35,9 +35,48 @@ pub fn safe_yaml(dir: &str, relative: &str) -> Result<PathBuf, String> {
     }
 }
 
+/// Escribe entero o no escribe: un cierre a mitad no deja el fichero cortado.
+pub fn write_atomic(path: &Path, content: &str) -> std::io::Result<()> {
+    // Si es un enlace se cambia su destino, no el enlace.
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // La extension deja de ser .yaml: nadie lo lee como una coleccion.
+    let mut tmp = target.clone().into_os_string();
+    tmp.push(format!(".{}.tmp", uuid::Uuid::new_v4()));
+    let tmp = PathBuf::from(tmp);
+    let replaced = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut file, content.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        if let Ok(meta) = std::fs::metadata(&target) {
+            std::fs::set_permissions(&tmp, meta.permissions())?;
+        }
+        std::fs::rename(&tmp, &target)
+    })();
+    if replaced.is_err() {
+        std::fs::remove_file(&tmp).ok();
+        // Otro programa lo tiene abierto, o la carpeta no deja crear ficheros.
+        return std::fs::write(&target, content);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn writing_replaces_the_file_and_leaves_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("flux_atomic_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("api.yaml");
+        write_atomic(&path, "a longer first version").unwrap();
+        write_atomic(&path, "second").unwrap();
+        let content = std::fs::read_to_string(&path).unwrap();
+        let count = std::fs::read_dir(&dir).unwrap().count();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((content.as_str(), count), ("second", 1));
+    }
 
     #[test]
     fn ordinary_names_are_accepted() {

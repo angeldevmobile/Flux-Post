@@ -14,6 +14,7 @@ const TOKENS = { me: process.env.FLUX_CLOUD_TEST_ME ?? "me", ana: process.env.FL
 
 const h = vi.hoisted(() => ({
   disk: new Map<string, Map<string, unknown>>(),
+  states: new Map<string, string>(),
   toasts: [] as string[],
   /** Se ejecuta justo antes de que una escritura llegue al disco. */
   beforeWrite: null as null | (() => void),
@@ -29,7 +30,7 @@ vi.mock("@tauri-apps/api/path", () => ({
   appDataDir: async () => "/data", join: async (...p: string[]) => p.join("/"),
 }));
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: async (cmd: string, a: { dir: string; name: string; collection: Collection }) => {
+  invoke: async (cmd: string, a: { dir: string; name: string; content: string | null; collection: Collection }) => {
     await Promise.resolve();
     const dir = () => h.disk.get(a.dir) ?? h.disk.set(a.dir, new Map()).get(a.dir)!;
     if (cmd === "create_collections_dir") { dir(); return; }
@@ -42,6 +43,11 @@ vi.mock("@tauri-apps/api/core", () => ({
     }
     if (cmd === "delete_yaml_file") {
       if (!dir().delete(a.name.replace(/\.yaml$/, ""))) throw new Error("not found");
+      return;
+    }
+    if (cmd === "load_sync_state") return h.states.get(a.dir) ?? null;
+    if (cmd === "save_sync_state") {
+      if (a.content === null) h.states.delete(a.dir); else h.states.set(a.dir, a.content);
       return;
     }
     throw new Error(`unexpected ${cmd}`);
@@ -140,7 +146,7 @@ async function boot() {
 
 beforeEach(async () => {
   Object.assign(h, { beforeWrite: null, token: TOKENS.me });
-  h.disk.clear(); h.toasts.length = 0; localStorage.clear();
+  h.disk.clear(); h.states.clear(); h.toasts.length = 0; localStorage.clear();
   rows = new Map(); seq = 0; role = "owner"; member = true; offline = false; afterServer = null;
   vi.stubGlobal("fetch", wire);
   vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} });
@@ -192,6 +198,84 @@ describe("workspace sync", () => {
     offline = false;
     await boot();
     expect(await ana.sees()).toEqual({ a: "offline" });
+  });
+
+  describe("after a crash", () => {
+    /** El webview graba localStorage con retraso: se pierde. El disco queda como estaba. */
+    async function crash(notes = new Map(h.states)) {
+      sync.stopWorkspaces();
+      localStorage.clear();
+      h.states = notes;
+      offline = false;
+      await boot();
+    }
+    /** Para volver a un estado mas viejo que las colecciones. */
+    const notes = () => new Map(h.states);
+
+    it("sends what was saved offline, without taking my own version for someone else's", async () => {
+      await edit("a", "v1");
+      await go();
+      await edit("a", "v2");
+      await go();
+      offline = true;
+      await edit("a", "offline");
+      await crash();
+      expect(conflicts.getState().conflicts).toHaveLength(0);
+      expect(await ana.sees()).toEqual({ a: "offline" });
+    });
+
+    it("notes the change on disk before writing the collection", async () => {
+      await edit("a", "v1");
+      await go();
+      let noted = "";
+      h.beforeWrite = () => { noted = h.states.get(sync.workspaceDir(W))!; };
+      await edit("a", "v2");
+      expect(JSON.parse(noted).entries.a).toEqual({ version: 1, dirty: true });
+    });
+
+    it("still sends an edit saved offline", async () => {
+      await edit("a", "v1");
+      await go();
+      const before = notes();
+      offline = true;
+      await edit("a", "offline");
+      await crash(before);
+      expect(names()).toEqual({ a: "offline" });
+      expect(await ana.sees()).toEqual({ a: "offline" });
+    });
+
+    it("still sends a collection created offline", async () => {
+      const before = notes();
+      offline = true;
+      await edit("n", "new");
+      await crash(before);
+      expect(await ana.sees()).toEqual({ n: "new" });
+    });
+
+    it("asks if someone else changed it meanwhile", async () => {
+      await edit("a", "v1");
+      await go();
+      const before = notes();
+      offline = true;
+      await edit("a", "mine");
+      await ana.put("a", "hers", 1);
+      await crash(before);
+      expect(names()).toEqual({ a: "mine" });
+      expect(conflicts.getState().conflicts).toHaveLength(1);
+    });
+
+    it("does not invent changes when everything had been sent", async () => {
+      const before = notes();
+      await edit("a", "v1");
+      await go();
+      await edit("a", "v2");
+      await go();
+      await crash(before);
+      expect(conflicts.getState().conflicts).toHaveLength(0);
+      const { cursor } = await as("ana", () => api.changes(W, 0));
+      await go();
+      expect((await as("ana", () => api.changes(W, 0))).cursor).toBe(cursor);
+    });
   });
 
   describe("when two people change the same collection", () => {
@@ -333,7 +417,7 @@ describe("workspace sync", () => {
     await go();
     await ana.put("a", "hers", 1);
     sync.stopWorkspaces();
-    localStorage.clear();
+    h.states.clear();
     await boot();
     expect(names()).toEqual({ a: "v1" });
     expect(conflicts.getState().conflicts).toHaveLength(1);

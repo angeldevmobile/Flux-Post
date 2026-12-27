@@ -18,6 +18,20 @@ export interface Release {
 // offline-first y esto no debería depender de la red.
 export const RELEASES: Release[] = [
   {
+    version: "0.3.3",
+    date: "2026-12-27",
+    title: "Save updates the request you opened",
+    major: true,
+    action: { label: "Open requests", route: "requests" },
+    points: [
+      "Saving a request that came from a collection now updates it instead of adding another copy. Ctrl+S saves straight away, and the save menu also has \"Save as new\".",
+      "Security: sharing a collection by link sent form fields such as `password` as they were written. They are now replaced by variables. If you shared a collection like that with 0.3.2, revoke the link and change the credential.",
+      "Unticked headers, params, form fields, gRPC metadata and extractors are saved and come back unticked. Saving used to drop them.",
+      "Ctrl+K opens saved requests complete, with auth, params and scripts, and finds the ones inside folders.",
+      "Fixed: loading a request from history kept sending the auth and headers inherited by the one that was open before.",
+    ],
+  },
+  {
     version: "0.3.2",
     date: "2026-12-27",
     title: "Security fixes, and share a collection with a link",

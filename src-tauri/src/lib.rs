@@ -84,6 +84,8 @@ pub fn run() {
             commands::collections::load_collections,
             commands::collections::create_collections_dir,
             commands::collections::save_collection,
+            commands::collections::load_sync_state,
+            commands::collections::save_sync_state,
             commands::websocket::ws_connect,
             commands::websocket::ws_send,
             commands::websocket::ws_disconnect,

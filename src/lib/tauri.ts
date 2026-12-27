@@ -268,6 +268,14 @@ export async function createCollectionsDir(dir: string): Promise<void> {
   return invoke("create_collections_dir", { dir });
 }
 
+/** Que version de cada coleccion de un workspace se sincronizo. `null` lo borra. */
+export async function saveSyncState(dir: string, content: string | null): Promise<void> {
+  return invoke("save_sync_state", { dir, content });
+}
+export async function loadSyncState(dir: string): Promise<string | null> {
+  return invoke("load_sync_state", { dir });
+}
+
 type SaveInterceptor = (dir: string, collection: Collection, write: () => Promise<void>) => Promise<void> | null;
 let interceptSave: SaveInterceptor | null = null;
 
