@@ -1,3 +1,4 @@
+import { InlineCode } from "@/components/InlineCode";
 import { Sparkles, X } from "lucide-react";
 import { useSettingsStore } from "@/stores/settings";
 import { pendingMajorRelease } from "@/lib/whatsNew";
@@ -51,7 +52,7 @@ export function WhatsNewDialog({ onNavigate }: Props) {
           {release.points.map(pt => (
             <li key={pt} className="flex gap-2 text-[12px] leading-relaxed" style={{ color: "var(--color-fg-2)" }}>
               <span style={{ color: "var(--color-accent)" }}>&middot;</span>
-              <span>{pt}</span>
+              <span><InlineCode text={pt} /></span>
             </li>
           ))}
         </ul>

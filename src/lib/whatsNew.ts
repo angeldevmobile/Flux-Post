@@ -18,6 +18,21 @@ export interface Release {
 // offline-first y esto no debería depender de la red.
 export const RELEASES: Release[] = [
   {
+    version: "0.3.2",
+    date: "2026-12-27",
+    title: "Security fixes, and share a collection with a link",
+    major: true,
+    action: { label: "Open AI settings", route: "settings" },
+    points: [
+      "Security: cookies could be sent to, or planted by, a site they did not belong to, and a crafted collection could write outside its folder. Both are fixed, along with dependencies that had known vulnerabilities.",
+      "Pre and post-request scripts run isolated, without access to your keys, settings or the network. `pm`, `console` and `crypto` work as before; `window`, `document` and `fetch` do not.",
+      "Share a collection with a link from its right-click menu. Anyone can open it without an account, and literal credentials are replaced by variables before it is uploaded.",
+      "The free AI tier is paused. AI features work with your own Claude API key, going straight from your machine to Anthropic.",
+      "Heads up: the load test now counts 4xx and 5xx as errors, sends the whole request (auth, headers, body) and measures until the body arrives, so results will differ from earlier versions.",
+      "Fixed: GitHub sync, OAuth 2.0 with providers such as Google, signing in with GitHub, and imported collections that disappeared on the next launch.",
+    ],
+  },
+  {
     version: "0.3.1",
     date: "2026-10-17",
     title: "Automatic updates actually work now",

@@ -972,7 +972,7 @@
           </svg>
         </button>
         <a href="index.html" class="topbar-logo">Flux</a>
-        <span class="topbar-version">v0.3.1</span>
+        <span class="topbar-version">v0.3.2</span>
         <div class="topbar-sep"></div>
         <span class="topbar-title">Documentation</span>
       </div>
@@ -1505,6 +1505,38 @@
             <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/CHANGELOG.md" target="_blank"
               rel="noopener">CHANGELOG.md</a>.
           </p>
+
+          <h2>0.3.2</h2>
+
+          <h3>Security</h3>
+          <ul>
+            <li>Saved cookies only go to the site they belong to, and no server can save them for another one.
+              <code>Secure</code>, <code>Path</code> and <code>Expires</code> are respected.</li>
+            <li>A collection or GitHub file name can no longer write outside the collections folder.</li>
+            <li>Pre and post-request scripts run isolated, without access to your keys, settings or the network.
+              <code>window</code>, <code>document</code> and <code>fetch</code> are not available in them.</li>
+            <li>OAuth 2.0 only opens web pages and checks <code>state</code>.</li>
+            <li>Dependencies with known vulnerabilities were updated.</li>
+          </ul>
+
+          <h3>Share a collection with a link</h3>
+          <p>"Share link…" in a collection's right-click menu creates a read-only copy that anyone can open without an
+            account. Literal credentials are replaced by variables before it is uploaded.</p>
+
+          <h3>Before you update</h3>
+          <ul>
+            <li>The free AI tier is paused. AI features need your own Claude API key.</li>
+            <li>The load test counts 4xx and 5xx as errors, sends the whole request and measures until the body
+              arrives, so results will differ from earlier versions.</li>
+          </ul>
+
+          <h3>Fixes</h3>
+          <ul>
+            <li>GitHub sync works again: the app's own content policy was blocking it.</li>
+            <li>OAuth 2.0 works with providers whose codes have encoded characters, such as Google, and signing in with
+              GitHub no longer hangs.</li>
+            <li>Collections imported from Postman, OpenAPI or cURL are saved to disk.</li>
+          </ul>
 
           <h2>0.3.1</h2>
 

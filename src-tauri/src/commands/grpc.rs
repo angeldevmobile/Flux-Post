@@ -275,8 +275,8 @@ async fn build_channel(endpoint: &str, use_tls: bool) -> Result<Channel, String>
 /// Compila en una carpeta propia y la borra al terminar. Con un nombre fijo en
 /// el temporal, otro programa podia cambiar el fichero entre medias, dos
 /// importaciones a la vez se pisaban y la definicion se quedaba en el disco.
-fn compile_proto(content: &str) -> Result<prost_types::FileDescriptorSet, String> {
-    let dir = std::env::temp_dir().join(format!("flux_grpc_{}", uuid::Uuid::new_v4()));
+fn compile_proto(content: &str, tmp: &Path) -> Result<prost_types::FileDescriptorSet, String> {
+    let dir = tmp.join(format!("flux_grpc_{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
     let result = std::fs::write(dir.join("input.proto"), content)
         .map_err(|e| e.to_string())
@@ -295,7 +295,7 @@ pub async fn grpc_import_proto(
     proto_content: String,
     state: State<'_, GrpcProtos>,
 ) -> Result<ProtoInfo, String> {
-    let fds = compile_proto(&proto_content)?;
+    let fds = compile_proto(&proto_content, &std::env::temp_dir())?;
 
     let fds_bytes = prost::Message::encode_to_vec(&fds);
     let pool = DescriptorPool::from_file_descriptor_set(fds).map_err(|e| e.to_string())?;
@@ -1262,18 +1262,16 @@ mod proto_file_tests {
 
     #[test]
     fn proto_compiles_and_leaves_no_temp_files() {
-        let ours = || {
-            std::fs::read_dir(std::env::temp_dir())
-                .unwrap()
-                .flatten()
-                .filter(|e| e.file_name().to_string_lossy().starts_with("flux_grpc_"))
-                .count()
-        };
-        let before = ours();
-        let ok = compile_proto("syntax = \"proto3\"; message A { string b = 1; }").unwrap();
-        assert_eq!(ok.file.len(), 1);
-        assert!(compile_proto("not a proto").is_err());
-        assert_eq!(ours(), before);
+        // Carpeta propia: las demas pruebas usan el temporal a la vez.
+        let tmp = std::env::temp_dir().join(format!("flux_proto_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&tmp).unwrap();
+        let ok = compile_proto("syntax = \"proto3\"; message A { string b = 1; }", &tmp);
+        let bad = compile_proto("not a proto", &tmp);
+        let left = std::fs::read_dir(&tmp).unwrap().count();
+        std::fs::remove_dir_all(&tmp).unwrap();
+        assert_eq!(ok.unwrap().file.len(), 1);
+        assert!(bad.is_err());
+        assert_eq!(left, 0);
     }
 
     #[test]

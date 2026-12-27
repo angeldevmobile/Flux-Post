@@ -1,3 +1,4 @@
+import { InlineCode } from "@/components/InlineCode";
 import { useState, useRef, useEffect } from "react";
 import { ChevronDown, Search, Bell, Settings, Check, Plus, LogOut, LogIn, UserRound } from "lucide-react";
 import { GitHubIcon } from "@/components/GitHubIcon";
@@ -260,7 +261,7 @@ function NotificationsDropdown({ onClose }: { onClose: () => void }) {
                 {r.points.map(pt => (
                   <li key={pt} className="flex gap-1.5 text-[11px] leading-relaxed" style={{ color: "var(--color-fg-3)" }}>
                     <span style={{ color: "var(--color-fg-4)" }}>&middot;</span>
-                    <span>{pt}</span>
+                    <span><InlineCode text={pt} /></span>
                   </li>
                 ))}
               </ul>
