@@ -41,8 +41,7 @@ on conflict (version) do nothing;
 **2. Nunca destructiva mientras haya clientes viejos vivos.** Hay usuarios con la app
 instalada que siguen escribiendo con el esquema anterior. Una columna nueva entra como
 `nullable`; el `not null` llega en una migración posterior, cuando la telemetría
-(`analytics_events.app_version`) diga que ya no queda nadie en la versión antigua. El plan
-completo está en `../TEAM-WORKSPACES.md` §5.
+(`analytics_events.app_version`) diga que ya no queda nadie en la versión antigua.
 
 Si la migración añade una columna que el cliente antiguo no rellena, hace falta además un
 trigger que le dé valor, mantenido hasta que se pueda retirar.

@@ -30,5 +30,8 @@ flux-cli/target/
 supabase/.temp/
 supabase/.branches/
 
-# Notas de trabajo: valoraciones internas y pendientes, no parte del proyecto
+# Notas de trabajo y diseño: viven en el repositorio privado flux-cloud
 notas.md
+PROGRESO.md
+TEAM-WORKSPACES.md
+*.pen
