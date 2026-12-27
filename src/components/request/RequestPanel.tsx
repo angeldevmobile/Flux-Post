@@ -4,16 +4,15 @@ import { toast } from "sonner";
 import { Send, Plus, Trash2, ChevronDown, Bookmark, Eye, EyeOff, FileUp, X, Code2, TriangleAlert } from "lucide-react";
 import { useRequestStore } from "@/stores/request";
 import type { AuthType, ApiKeyTarget, OAuthGrantType } from "@/stores/request";
-import { sendRequest, saveCollection, editContent } from "@/lib/tauri";
+import { sendRequest, editContent } from "@/lib/tauri";
 import { recordHistory } from "@/lib/history";
 import { networkOptions } from "@/lib/networkOptions";
 import { trackEvent, trackCrash, trackPerf, urlShape } from "@/lib/analytics";
-import { pushCollection } from "@/lib/sync";
-import { useUserStore } from "@/stores/user";
+import { findOpen, newSecrets, quickSave, saveAsNew, saveOpen } from "@/lib/openRequest";
+import { SaveOpen, useFreshOpenRequest } from "@/components/request/SaveOpen";
 import { methodColor, methodBg, HTTP_METHODS } from "@/lib/methods";
 import { useEnvironmentStore } from "@/stores/environment";
 import { useCollectionsStore } from "@/stores/collections";
-import { rootFor } from "@/lib/collectionRoots";
 import { runPostResponseScript } from "@/lib/preRequest";
 import { prepareActiveRequest } from "@/lib/activeRequest";
 import { useTestResultsStore } from "@/stores/testResults";
@@ -24,26 +23,18 @@ import { SnippetModal } from "@/components/SnippetModal";
 import { evaluatePath } from "@/lib/jsonpath";
 import { toCollectionRequest, findLiteralSecrets, type LiteralSecret, type RequestSnapshot } from "@/lib/requestFidelity";
 import type { Extractor } from "@/stores/request";
-import type { CollectionFolder } from "@/stores/collections";
-
-/** Older collections may lack `headers` or `tests`; fill them in at any depth. */
-function normalizeFolders(folders: CollectionFolder[]): CollectionFolder[] {
-  return folders.map(f => ({
-    ...f,
-    requests: f.requests.map(r => ({ ...r, headers: r.headers ?? {}, tests: r.tests ?? [] })),
-    folders: normalizeFolders(f.folders ?? []),
-  }));
-}
-
 
 function SavePopover({ onClose }: { onClose: () => void }) {
   const url = useRequestStore(s => s.url);
   const { collections } = useCollectionsStore();
   const { updateEnvironment, toggleSecretKey, setGlobalVariable, toggleGlobalSecretKey } = useEnvironmentStore();
-  const [name, setName] = useState(url.split("/").filter(Boolean).pop() ?? "New request");
-  const [collectionId, setCollectionId] = useState(collections[0]?.id ?? "");
+  const [open] = useState(() => findOpen("http"));
+  const [name, setName] = useState(open ? `${open.req.name} copy` : url.split("/").filter(Boolean).pop() ?? "New request");
+  const [collectionId, setCollectionId] = useState(open?.col.id ?? collections[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
   const [secrets, setSecrets] = useState<LiteralSecret[]>([]);
+  /** Lo que se estaba guardando cuando se encontraron las credenciales. */
+  const [target, setTarget] = useState<"open" | "new">("new");
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -75,41 +66,25 @@ function SavePopover({ onClose }: { onClose: () => void }) {
     toast.success(`Moved to {{${secret.suggested}}}`);
   }
 
-  async function handleSave(force = false) {
-    if (!collectionId) return;
-    const col = collections.find(c => c.id === collectionId);
-    if (!col) return;
-    // Se escribe en la carpeta de la que salio esa coleccion, no en "la" carpeta.
-    const dir = rootFor(col, collections);
-    if (!dir) return;
-
-    const snapshot = useRequestStore.getState() as unknown as RequestSnapshot;
-
+  async function handleSave(what: "open" | "new", force = false) {
     // Warn before writing a literal credential into a file the GitHub sync commits.
-    if (!force) {
-      const found = findLiteralSecrets(snapshot, name);
-      if (found.length > 0) {
-        setSecrets(found);
-        return;
-      }
-    }
+    const snapshot = useRequestStore.getState() as unknown as RequestSnapshot;
+    const found = force ? [] : what === "open" ? newSecrets() : findLiteralSecrets(snapshot, name);
+    setTarget(what);
+    setSecrets(found);
+    if (found.length > 0) return;
 
     setSaving(true);
     try {
-      const updated = {
-        ...col,
-        requests: [
-          ...col.requests.map(r => ({ ...r, headers: r.headers ?? {}, tests: r.tests ?? [] })),
-          toCollectionRequest(snapshot, { id: `${col.id}-${Date.now()}`, name }),
-        ],
-        folders: normalizeFolders(col.folders),
-      };
-      await saveCollection(dir, updated);
-      useCollectionsStore.setState({ collections: useCollectionsStore.getState().collections.map(c => c.id === col.id ? updated : c) });
-      const userId = useUserStore.getState().user?.id;
-      if (userId) void pushCollection(updated);
-      toast.success(`Saved to ${col.name}`);
+      if (what === "open") {
+        toast.success(`Saved ${await saveOpen("http")}`);
+      } else {
+        const req = toCollectionRequest(snapshot, { id: `${collectionId}-${Date.now()}`, name });
+        toast.success(`Saved to ${await saveAsNew("http", collectionId, req)}`);
+      }
       onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
@@ -118,7 +93,8 @@ function SavePopover({ onClose }: { onClose: () => void }) {
   return (
     <div ref={ref} className="absolute top-full right-0 mt-1 z-50 rounded-lg p-3 flex flex-col gap-2"
       style={{ width: 280, background: "var(--color-card)", border: "1px solid var(--color-border)", boxShadow: "0 8px 32px #00000060" }}>
-      <span className="text-[12px] font-semibold" style={{ color: "var(--color-fg)" }}>Save to collection</span>
+      <SaveOpen kind="http" busy={saving} onSave={() => void handleSave("open")} onClose={onClose} />
+      {!open && <span className="text-[12px] font-semibold" style={{ color: "var(--color-fg)" }}>Save to collection</span>}
       <input value={name} onChange={e => setName(e.target.value)}
         placeholder="Request name"
         className="w-full px-2 rounded text-[12px]"
@@ -152,17 +128,19 @@ function SavePopover({ onClose }: { onClose: () => void }) {
               </button>
             </div>
           ))}
-          <button onClick={() => handleSave(true)}
+          <button onClick={() => handleSave(target, true)}
             className="text-[10px] underline transition-opacity hover:opacity-80"
             style={{ color: "var(--color-fg-4)" }}>
             Save anyway
           </button>
         </div>
       )}
-      <button onClick={() => handleSave()} disabled={saving || !collectionId || !name}
+      <button onClick={() => handleSave("new")} disabled={saving || !collectionId || !name}
         className="flex items-center justify-center gap-1.5 w-full rounded-md font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-        style={{ height: 28, fontSize: 12, background: "var(--color-accent)" }}>
-        {saving ? "Saving..." : "Save"}
+        style={open
+          ? { height: 28, fontSize: 12, background: "var(--color-input)", color: "var(--color-fg)", border: "1px solid var(--color-border)" }
+          : { height: 28, fontSize: 12, background: "var(--color-accent)" }}>
+        {saving ? "Saving…" : open ? "Save as new" : "Save"}
       </button>
     </div>
   );
@@ -766,6 +744,8 @@ export function RequestPanel() {
     }
   }
 
+  useFreshOpenRequest("http");
+
   const handleSendRef = useRef(handleSend);
   handleSendRef.current = handleSend;
 
@@ -777,7 +757,7 @@ export function RequestPanel() {
         handleSendRef.current();
       } else if (e.key === "s") {
         e.preventDefault();
-        if (useRequestStore.getState().url) setShowSave(v => !v);
+        if (useRequestStore.getState().url && !quickSave("http")) setShowSave(true);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -814,7 +794,7 @@ export function RequestPanel() {
           <button
             onClick={() => setShowSave(v => !v)}
             disabled={!url}
-            title="Save to collection (Ctrl+S)"
+            title="Save (Ctrl+S)"
             className="flex items-center justify-center rounded-md transition-colors disabled:opacity-40"
             style={{ width: 32, height: 32, border: "1px solid var(--color-border)", color: "var(--color-fg-3)" }}
             onMouseEnter={e => (e.currentTarget.style.background = "var(--color-card)")}

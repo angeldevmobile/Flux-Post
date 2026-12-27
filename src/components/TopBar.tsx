@@ -1,4 +1,5 @@
 import { InlineCode } from "@/components/InlineCode";
+import { WorkspaceSwitcher } from "@/components/workspaces/WorkspaceSwitcher";
 import { useState, useRef, useEffect } from "react";
 import { ChevronDown, Search, Bell, Settings, Check, Plus, LogOut, LogIn, UserRound } from "lucide-react";
 import { GitHubIcon } from "@/components/GitHubIcon";
@@ -97,6 +98,8 @@ export function TopBar({ onNavigate }: TopBarProps) {
 
         {/* Divider */}
         <div style={{ width: 1, height: 20, background: "var(--color-border)" }} />
+
+        <WorkspaceSwitcher />
 
         {/* Env selector */}
         <div ref={envRef} data-tour="env-selector" className="relative">

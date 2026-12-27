@@ -1,3 +1,5 @@
+const isAbsolute = (s: string) => /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s);
+
 /**
  * Une el `baseUrl` de una coleccion con la ruta de una request.
  *
@@ -9,9 +11,24 @@ export function resolveRequestUrl(baseUrl: string | undefined, path: string): st
   const base = (baseUrl ?? "").trim();
   if (!base) return path;
   // Una ruta absoluta manda sobre el baseUrl de la coleccion.
-  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(path)) return path;
+  if (isAbsolute(path)) return path;
   if (!path) return base;
   return base.replace(/\/+$/, "") + "/" + path.replace(/^\/+/, "");
+}
+
+/**
+ * Lo contrario: la ruta que hay que guardar para que, con ese `baseUrl`, vuelva
+ * a salir la misma url. `original` es la que estaba guardada: si no se toco la
+ * url se devuelve tal cual, y si era absoluta sigue siendolo.
+ */
+export function toRequestPath(baseUrl: string | undefined, original: string, url: string): string {
+  if (url === resolveRequestUrl(baseUrl, original)) return original;
+  const base = (baseUrl ?? "").trim().replace(/\/+$/, "");
+  if (!base || !url.startsWith(base) || (isAbsolute(original) && isAbsolute(url))) return url;
+  const rest = url.slice(base.length);
+  const path = original && !original.startsWith("/") ? rest.replace(/^\//, "") : rest;
+  // `https://api.dev` tambien es el principio de `https://api.dev.example.com`.
+  return resolveRequestUrl(baseUrl, path) === url ? path : url;
 }
 
 /**

@@ -29,6 +29,8 @@ import { initCrashReporting, trackEvent, flushEvents } from "@/lib/analytics";
 import { checkForUpdates, installAndRestart, type Update } from "@/lib/updater";
 import { syncOnLogin, stopSettingsSync, stopEnvironmentsSync } from "@/lib/sync";
 import { useNavStore } from "@/stores/nav";
+import { stopWorkspaces } from "@/lib/workspaceSync";
+import { JoinWorkspaceDialog } from "@/components/workspaces/JoinWorkspaceDialog";
 import { isLocalMode, setLocalMode } from "@/lib/localMode";
 import { initDeepLinks } from "@/lib/deepLink";
 
@@ -124,6 +126,7 @@ function AppShell({ update }: { update: Update | null }) {
       <ProductTour open={showTour} onDone={() => setShowTour(false)} />
       {!showTour && <WhatsNewDialog onNavigate={setRoute} />}
       {!showTour && <AnalyticsConsent />}
+      <JoinWorkspaceDialog />
       <ConflictDialog />
     </div>
   );
@@ -251,6 +254,7 @@ export default function App() {
       if (event === "SIGNED_OUT") {
         stopSettingsSync();
         stopEnvironmentsSync();
+        stopWorkspaces();
         clearSession();
         await clearSessionDb();
         setScreen("login");

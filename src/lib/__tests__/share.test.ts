@@ -128,3 +128,37 @@ describe("toImportable", () => {
     expect(out.folders[0].requests[0].id).toBe("pagos-api-2-r2");
   });
 });
+
+it("also replaces credentials in unticked rows", () => {
+  const { collection, redactions } = sanitizeForShare({
+    id: "c", name: "C", expanded: true, folders: [],
+    requests: [{
+      id: "r", name: "R", method: "GET", path: "/", headers: {}, tests: [],
+      disabled: {
+        headers: [{ key: "Authorization", value: "Bearer s3cret" }, { key: "Accept", value: "*/*" }],
+        params: [{ key: "api_key", value: "s3cret" }], metadata: [{ key: "token", value: "s3cret" }],
+      },
+    }],
+  });
+  expect(JSON.stringify(collection)).not.toContain("s3cret");
+  expect(collection.requests[0].disabled?.headers?.[1]).toEqual({ key: "Accept", value: "*/*" });
+  expect(redactions).toHaveLength(3);
+});
+
+it("replaces credentials in form fields, unticked ones included", () => {
+  const { collection, redactions } = sanitizeForShare({
+    id: "c", name: "C", expanded: true, folders: [],
+    requests: [req({
+      bodyType: "form", form: { user: "ana", password: "s3cret", token: "{{T}}" },
+      disabled: { form: [{ key: "client_secret", value: "s3cret" }] },
+    })],
+  });
+  expect(collection.requests[0].form).toEqual({ user: "ana", password: "{{LOGIN_PASSWORD}}", token: "{{T}}" });
+  expect(JSON.stringify(collection)).not.toContain("s3cret");
+  expect(redactions.map(r => r.where)[0]).toBe("Login › field password");
+});
+
+it("warns about GraphQL queries, which are sent as they are", () => {
+  const col = { id: "c", name: "C", expanded: true, folders: [], requests: [req({ graphql: { variables: "{}" } })] };
+  expect(hasUnscannedContent(col)).toBe(true);
+});

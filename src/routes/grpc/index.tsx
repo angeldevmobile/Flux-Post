@@ -5,30 +5,17 @@ import { useGrpcStore, type GrpcMetadataEntry } from "@/stores/grpcStore";
 import {
   grpcImportProto, grpcReflect, grpcInvoke, grpcLoadProtoById,
   grpcStreamOpen, grpcStreamSend, grpcStreamCloseSend, grpcStreamCancel,
-  saveCollection,
   type GrpcService, type GrpcStreamEvent,
 } from "@/lib/tauri";
 import { recordHistory } from "@/lib/history";
 import { generateProtoFromServices } from "@/lib/protoText";
 import { useProtoLibraryStore } from "@/stores/protoLibraryStore";
 import { useCollectionsStore } from "@/stores/collections";
-import type { CollectionFolder } from "@/stores/collections";
-import { pushCollection } from "@/lib/sync";
+import { findOpen, quickSave, saveAsNew, saveOpen, toGrpc } from "@/lib/openRequest";
+import { SaveOpen, useFreshOpenRequest } from "@/components/request/SaveOpen";
 import { CodeEditor } from "@/components/CodeEditor";
 import { useEnvironmentStore } from "@/stores/environment";
-import { useUserStore } from "@/stores/user";
 import { toast } from "sonner";
-import { rootFor } from "@/lib/collectionRoots";
-
-
-/** Older collections may lack `headers` or `tests`; fill them in at any depth. */
-function normalizeFolders(folders: CollectionFolder[]): CollectionFolder[] {
-  return folders.map(f => ({
-    ...f,
-    requests: f.requests.map(r => ({ ...r, headers: r.headers ?? {}, tests: r.tests ?? [] })),
-    folders: normalizeFolders(f.folders ?? []),
-  }));
-}
 
 
 type Tab = "payload" | "metadata" | "proto";
@@ -249,8 +236,9 @@ function GrpcSavePopover({
 }) {
   const { collections } = useCollectionsStore();
   const defaultName = service && method ? `${service.split(".").pop()}/${method}` : "gRPC request";
-  const [name, setName] = useState(defaultName);
-  const [collectionId, setCollectionId] = useState(collections[0]?.id ?? "");
+  const [open] = useState(() => findOpen("grpc"));
+  const [name, setName] = useState(open ? `${open.req.name} copy` : defaultName);
+  const [collectionId, setCollectionId] = useState(open?.col.id ?? collections[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -262,39 +250,24 @@ function GrpcSavePopover({
     return () => document.removeEventListener("mousedown", handle);
   }, [onClose]);
 
-  async function handleSave() {
-    if (!collectionId) return;
-    const col = collections.find(c => c.id === collectionId);
-    if (!col) return;
-    const dir = rootFor(col, collections);
-    if (!dir) return;
+  async function handleSave(what: "open" | "new") {
     setSaving(true);
     try {
-      const metaMap: Record<string, string> = {};
-      for (const e of metadata) {
-        if (e.enabled && e.key) metaMap[e.key] = e.value;
+      if (what === "open") {
+        toast.success(`Saved ${await saveOpen("grpc", protoName)}`);
+      } else {
+        const { grpc, disabled } = toGrpc({ endpoint, selectedService: service, selectedMethod: method, payload, metadata });
+        const collection = await saveAsNew("grpc", collectionId, {
+          id: `${collectionId}-grpc-${Date.now()}`,
+          name, kind: "grpc", method: "GET", path: "", headers: {}, tests: [],
+          disabled,
+          grpc: { ...grpc, protoId: protoId ?? undefined, protoName },
+        });
+        toast.success(`Saved to ${collection}`);
       }
-      const newReq = {
-        id: `${collectionId}-grpc-${Date.now()}`,
-        name,
-        kind: "grpc" as const,
-        method: "GET" as const,
-        path: "",
-        headers: {},
-        tests: [],
-        grpc: { endpoint, service: service ?? undefined, method: method ?? undefined, payload, metadata: metaMap, protoId: protoId ?? undefined, protoName },
-      };
-      const updated = {
-        ...col,
-        requests: [...col.requests.map(r => ({ ...r, headers: r.headers ?? {}, tests: r.tests ?? [] })), newReq],
-        folders: normalizeFolders(col.folders),
-      };
-      await saveCollection(dir, updated);
-      useCollectionsStore.setState({ collections: useCollectionsStore.getState().collections.map(c => c.id === col.id ? updated : c) });
-      const userId = useUserStore.getState().user?.id;
-      if (userId) void pushCollection(updated);
-      toast.success(`Saved to ${col.name}`);
       onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }
@@ -303,7 +276,8 @@ function GrpcSavePopover({
   return (
     <div ref={ref} className="absolute top-full right-0 mt-1 z-50 rounded-lg p-3 flex flex-col gap-2"
       style={{ width: 260, background: "var(--color-card)", border: "1px solid var(--color-border)", boxShadow: "0 8px 32px #00000060" }}>
-      <span className="text-[12px] font-semibold" style={{ color: "var(--color-fg)" }}>Save to collection</span>
+      <SaveOpen kind="grpc" busy={saving} onSave={() => void handleSave("open")} onClose={onClose} />
+      {!open && <span className="text-[12px] font-semibold" style={{ color: "var(--color-fg)" }}>Save to collection</span>}
       <input value={name} onChange={e => setName(e.target.value)}
         placeholder="Request name"
         className="w-full px-2 rounded text-[12px]"
@@ -317,10 +291,12 @@ function GrpcSavePopover({
       ) : (
         <p className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>No collections loaded. Set a folder first.</p>
       )}
-      <button onClick={handleSave} disabled={saving || !collectionId || !name}
+      <button onClick={() => void handleSave("new")} disabled={saving || !collectionId || !name}
         className="flex items-center justify-center gap-1.5 w-full rounded-md font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-40"
-        style={{ height: 28, fontSize: 12, background: "var(--color-accent)" }}>
-        {saving ? "Saving…" : "Save"}
+        style={open
+          ? { height: 28, fontSize: 12, background: "var(--color-input)", color: "var(--color-fg)", border: "1px solid var(--color-border)" }
+          : { height: 28, fontSize: 12, background: "var(--color-accent)" }}>
+        {saving ? "Saving…" : open ? "Save as new" : "Save"}
       </button>
     </div>
   );
@@ -368,6 +344,17 @@ export function GrpcRoute() {
 
   // Save to collection popover
   const [showSave, setShowSave] = useState(false);
+  const protoName = protos.find(p => p.id === protoId)?.name;
+  useFreshOpenRequest("grpc");
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!(e.ctrlKey || e.metaKey) || e.key !== "s") return;
+      e.preventDefault();
+      if (selectedService && selectedMethod && !quickSave("grpc", protoName)) setShowSave(true);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedService, selectedMethod, protoName]);
 
   useEffect(() => { loadProtos(); }, []);  // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -906,7 +893,7 @@ export function GrpcRoute() {
             <button
               onClick={() => setShowSave(v => !v)}
               disabled={!selectedService || !selectedMethod}
-              title="Save to collection"
+              title="Save (Ctrl+S)"
               className="flex items-center justify-center rounded-md transition-colors disabled:opacity-40"
               style={{ width: 32, height: 32, border: "1px solid var(--color-border)", color: "var(--color-fg-3)" }}
               onMouseEnter={e => (e.currentTarget.style.background = "var(--color-card)")}
@@ -923,7 +910,7 @@ export function GrpcRoute() {
                 payload={payload}
                 metadata={metadata}
                 protoId={protoId}
-                protoName={protos.find(p => p.id === protoId)?.name}
+                protoName={protoName}
               />
             )}
           </div>

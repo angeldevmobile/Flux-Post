@@ -118,7 +118,7 @@ interface DebugResult {
 
 export function ResponsePanel() {
   const { response, error, isLoading, getRequest, setMethod, setUrl,
-          headers, setHeaders, params, setParams, setBody, setBodyType } = useRequestStore();
+          headers, setHeaders, params, setParams, setBody, setBodyType, reset } = useRequestStore();
   const {
     claudeApiKey, claudeModel,
     autoGenerateTests, aiDebugAssist: debugAssistEnabled,
@@ -379,7 +379,7 @@ export function ResponsePanel() {
                 {EXAMPLE_REQUESTS.map(ex => (
                   <button
                     key={ex.url}
-                    onClick={() => { setMethod(ex.method); setUrl(ex.url); }}
+                    onClick={() => { reset(); setMethod(ex.method); setUrl(ex.url); }}
                     className="flex items-center gap-2 px-3 rounded-lg text-left transition-colors w-full"
                     style={{ height: 34, background: "var(--color-card)", border: "1px solid var(--color-border)" }}
                     onMouseEnter={e => (e.currentTarget.style.borderColor = "var(--color-accent-50)")}

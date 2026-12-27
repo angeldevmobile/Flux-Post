@@ -155,7 +155,7 @@ export function ShareModal({ collection, onClose }: Props) {
             {unscanned && (
               <div className="flex items-start gap-1.5 text-[11px] mt-1" style={{ color: "#F59E0B" }}>
                 <AlertTriangle size={12} className="shrink-0 mt-px" />
-                Request bodies and scripts are shared as they are. Check they hold no secrets.
+                Request bodies, GraphQL queries and scripts are shared as they are. Check they hold no secrets.
               </div>
             )}
           </div>

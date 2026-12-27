@@ -1,4 +1,5 @@
 import type { Collection, CollectionRequest, CollectionFolder } from "@/stores/collections";
+import type { KeyValuePair } from "@/lib/tauri";
 
 //   Postman v2.1                                
 
@@ -38,6 +39,12 @@ function authToPostman(auth: CollectionRequest["auth"]) {
   }
 }
 
+/** Lo activo y, marcado como en Postman, lo desactivado. */
+const withDisabled = (on: Record<string, string> | undefined, off: KeyValuePair[] | undefined) => [
+  ...Object.entries(on ?? {}).map(([key, value]) => ({ key, value })),
+  ...(off ?? []).map(({ key, value }) => ({ key, value, disabled: true })),
+];
+
 /** Postman distingue el modo del cuerpo; Flux lo guarda en `bodyType`. */
 function bodyToPostman(req: CollectionRequest) {
   if (req.bodyType === "graphql" && req.graphql) {
@@ -46,8 +53,8 @@ function bodyToPostman(req: CollectionRequest) {
       graphql: { query: req.graphql.query ?? "", variables: req.graphql.variables ?? "" },
     };
   }
-  if ((req.bodyType === "form" || req.bodyType === "multipart") && req.form) {
-    const fields = Object.entries(req.form).map(([key, value]) => ({ key, value, type: "text" }));
+  if ((req.bodyType === "form" || req.bodyType === "multipart") && (req.form || req.disabled?.form)) {
+    const fields = withDisabled(req.form, req.disabled?.form).map(f => ({ ...f, type: "text" }));
     return req.bodyType === "multipart"
       ? { mode: "formdata", formdata: fields }
       : { mode: "urlencoded", urlencoded: fields };
@@ -86,13 +93,13 @@ function eventsToPostman(req: CollectionRequest) {
 }
 
 function reqToPostmanItem(req: CollectionRequest) {
-  const query = Object.entries(req.params ?? {}).map(([key, value]) => ({ key, value }));
+  const query = withDisabled(req.params, req.disabled?.params);
 
   return {
     name: req.name,
     request: {
       method: req.method,
-      header: Object.entries(req.headers ?? {}).map(([key, value]) => ({ key, value })),
+      header: withDisabled(req.headers, req.disabled?.headers),
       url: query.length > 0 ? { raw: req.path, query } : { raw: req.path },
       body: bodyToPostman(req),
       auth: authToPostman(req.auth),

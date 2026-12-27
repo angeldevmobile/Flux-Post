@@ -3,11 +3,14 @@ import { GH_TOKEN_KEY, GH_USER_KEY } from "@/lib/githubKeys";
 import {
   Settings2, Sparkles, Palette, Keyboard, Network, Shield, Info,
   EyeOff, Eye, Download, History, LogOut, Trash2, TriangleAlert,
-  ExternalLink, Check, ClipboardPaste, X, FileUp, Play, Cookie, Terminal, GitBranch,
+  ExternalLink, Check, ClipboardPaste, X, FileUp, Play, Cookie, Terminal, GitBranch, Users,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "@/stores/settings";
 import { Dropdown } from "@/components/Dropdown";
+import { Card, SettingRow } from "@/components/settings/parts";
+import { WorkspaceSection } from "@/components/workspaces/WorkspaceSection";
+import { WORKSPACES_ENABLED } from "@/lib/workspaceApi";
 import { clearHistory, getHistory, pruneHistory, exportDataAsJson, getAllCookies, deleteCookie, clearCookies, fetchAiQuota, type CookieEntry, type AiQuota } from "@/lib/tauri";
 import { APP_VERSION } from "@/lib/version";
 import { FREE_AI_TIER } from "@/lib/freeTier";
@@ -16,7 +19,7 @@ import { toast } from "sonner";
 import { useUserStore } from "@/stores/user";
 import { clearRemoteHistory, pruneRemoteHistory } from "@/lib/sync";
 
-type Section = "general" | "ai" | "appearance" | "keyboard" | "proxy" | "cookies" | "privacy" | "cli" | "github" | "about";
+type Section = "general" | "ai" | "appearance" | "keyboard" | "proxy" | "cookies" | "privacy" | "cli" | "github" | "workspace" | "about";
 
 const SECTIONS: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "general",    label: "General",        icon: Settings2 },
@@ -28,6 +31,7 @@ const SECTIONS: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "privacy",    label: "Data & Privacy",  icon: Shield    },
   { id: "cli",        label: "CLI Tools",        icon: Terminal  },
   { id: "github",     label: "GitHub",           icon: GitBranch },
+  ...(WORKSPACES_ENABLED ? [{ id: "workspace" as const, label: "Workspace", icon: Users }] : []),
   { id: "about",      label: "About",            icon: Info      },
 ];
 
@@ -38,32 +42,6 @@ function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean
       <span className="absolute top-0.5 transition-all"
         style={{ width: 16, height: 16, borderRadius: "50%", background: "#FFF", left: checked ? 18 : 2 }} />
     </button>
-  );
-}
-
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="rounded-lg overflow-hidden" style={{ background: "var(--color-elevated)", border: "1px solid var(--color-border)" }}>
-      <div className="flex items-center px-4" style={{ height: 40, background: "var(--color-topbar)", borderBottom: "1px solid var(--color-border)" }}>
-        <span className="text-[12px] font-semibold" style={{ color: "var(--color-fg-2)" }}>{title}</span>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function SettingRow({ label, description, last, children }: {
-  label: string; description?: string; last?: boolean; children: React.ReactNode
-}) {
-  return (
-    <div className="flex items-center gap-4 px-4"
-      style={{ height: description ? 56 : 52, borderBottom: last ? "none" : "1px solid var(--color-border)" }}>
-      <div className="flex flex-col gap-0.5 flex-1">
-        <span className="text-[13px] font-medium" style={{ color: "var(--color-fg)" }}>{label}</span>
-        {description && <span className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>{description}</span>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
   );
 }
 
@@ -1323,7 +1301,14 @@ export function SettingsRoute() {
   const [section, setSection] = useState<Section>(
     () => useNavStore.getState().pendingAiSettings ? "ai" : "general",
   );
+  const openWorkspace = useNavStore(s => s.pendingWorkspaceSettings);
   useEffect(() => { useNavStore.getState().clearAiSettings(); }, []);
+  // Tambien con los ajustes ya abiertos: el menu de arriba esta siempre a mano.
+  useEffect(() => {
+    if (!openWorkspace) return;
+    setSection("workspace");
+    useNavStore.getState().clearWorkspaceSettings();
+  }, [openWorkspace]);
 
   return (
     <div className="flex flex-1 h-full overflow-hidden">
@@ -1370,6 +1355,7 @@ export function SettingsRoute() {
           {section === "privacy"    && <PrivacySection />}
           {section === "cli"        && <CliSection />}
           {section === "github"     && <GitHubSection />}
+          {section === "workspace"  && <WorkspaceSection />}
           {section === "about"      && <AboutSection />}
         </div>
       </div>

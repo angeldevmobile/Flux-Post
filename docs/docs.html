@@ -2775,6 +2775,12 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
                     onclick="show('extract');return false;">Extract</a>.</td>
               </tr>
               <tr>
+                <td><code>disabled</code></td>
+                <td>Rows you unticked: <code>headers</code>, <code>params</code>, <code>form</code> and
+                  <code>metadata</code> as lists of <code>key</code> and <code>value</code>, plus
+                  <code>extractors</code>. Never sent, neither by the app nor by the CLI.</td>
+              </tr>
+              <tr>
                 <td><code>tests</code></td>
                 <td>One <code>assert</code> per entry. See <a href="#"
                     onclick="show('resp-tests');return false;">Tests</a>.</td>
@@ -2842,7 +2848,7 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
                   in empty, since a spec does not carry them.</td>
               </tr>
               <tr>
-                <td>Query params from <code>url.query</code>, skipping disabled ones.</td>
+                <td>Headers, query params from <code>url.query</code> and form fields. Disabled ones stay disabled.</td>
                 <td>Query and header parameters, with their <code>example</code> as the value.</td>
               </tr>
               <tr>

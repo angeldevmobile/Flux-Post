@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Workspace invite · Flux</title>
+    <meta name="description" content="You have been invited to a Flux workspace. Open it in Flux to join." />
+    <!-- Una invitacion no es contenido publico: que no acabe en un buscador. -->
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <link rel="icon" type="image/png" sizes="128x128" href="icon-128.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <!-- Sin analitica: quien tenga el enlace puede entrar en el workspace, asi
+         que en esta pagina no corre ningun script de terceros. -->
+
+    <style>
+      .join-wrap { max-width: 640px; margin: 0 auto; padding: 48px 16px 80px; }
+      .join-kicker { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+      .join-title { font-size: 32px; font-weight: 800; letter-spacing: -0.6px; margin: 8px 0 12px; }
+      .join-text { font-size: 15px; color: var(--fg-3); line-height: 1.7; }
+      .join-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 12px; }
+      .join-hint { font-size: 13px; color: var(--fg-4); line-height: 1.7; }
+      .join-hint code { font-family: var(--mono); color: var(--fg-3); }
+      @media (max-width: 640px) {
+        nav { padding: 0 16px; }
+        .join-title { font-size: 26px; }
+      }
+    </style>
+  </head>
+
+  <body>
+    <nav>
+      <div class="nav-left">
+        <a href="index.html" class="nav-logo">Flux</a>
+      </div>
+      <a href="https://github.com/angeldevmobile/Flux-Post/releases/latest" target="_blank" rel="noopener" class="btn btn-primary">Download Flux</a>
+    </nav>
+
+    <main class="join-wrap">
+      <section id="error" hidden>
+        <h1 class="join-title">This invite does not open</h1>
+        <p class="join-text">The link was copied incomplete. Ask whoever sent it to copy it again.</p>
+      </section>
+
+      <section id="content" hidden>
+        <div class="join-kicker">Workspace invite</div>
+        <h1 class="join-title">Join your team in Flux</h1>
+        <p class="join-text">
+          Someone invited you to a shared workspace. Flux shows who it is from and what you will be able to do before you join.
+        </p>
+        <div class="join-actions">
+          <a id="open" class="btn btn-primary" href="#">Open in Flux</a>
+          <button id="copy" class="btn btn-secondary" type="button">Copy link</button>
+          <a class="btn btn-secondary" href="https://github.com/angeldevmobile/Flux-Post/releases/latest" target="_blank" rel="noopener">Get Flux</a>
+        </div>
+        <p class="join-hint">
+          Nothing happens? Install Flux, sign in, open the workspace menu at the top left, choose
+          <code>Join with a link</code> and paste this page's address. Invites expire after 7 days.
+        </p>
+      </section>
+      <noscript><p class="join-text">Turn on JavaScript to open this invite, or paste its address in Flux.</p></noscript>
+    </main>
+
+    <script>
+      (function () {
+        // El token solo esta en el fragmento, que el navegador no envia a nadie.
+        var token = (location.hash || "").replace(/^#/, "");
+        var $ = function (x) { return document.getElementById(x); };
+        if (!/^[A-Za-z0-9_-]{32}$/.test(token)) { $("error").hidden = false; return; }
+        $("open").href = "flux://join/" + token;
+        $("copy").addEventListener("click", function () {
+          navigator.clipboard.writeText(location.href).then(function () {
+            $("copy").textContent = "Copied";
+            setTimeout(function () { $("copy").textContent = "Copy link"; }, 1500);
+          });
+        });
+        $("content").hidden = false;
+      })();
+    </script>
+  </body>
+
+</html>

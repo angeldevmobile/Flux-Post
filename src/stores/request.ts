@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { HttpMethod, HttpRequest, HttpResponse } from "@/lib/tauri";
+import { useCollectionsStore } from "@/stores/collections";
+import { useOpenRequestStore } from "@/stores/openRequest";
 
 export interface MultipartItem {
   id: string;
@@ -113,6 +115,7 @@ interface RequestStore {
   setError: (error: string | null) => void;
   /** `override` cambia metodo o url sin tocar el panel (lo usa el load test). */
   getRequest: (override?: { method?: HttpMethod; url?: string }) => HttpRequest;
+  /** Panel en blanco. Suelta la peticion guardada que hubiera abierta. */
   reset: () => void;
 }
 
@@ -266,5 +269,11 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
     return { method: s.method, url, headers, body, bodyBase64, multipartFields };
   },
 
-  reset: () => set(defaultState),
+  reset: () => {
+    // Si no, guardar lo siguiente que se cargue sobrescribiria la que estaba
+    // abierta, y se mandaria con el auth heredado de su carpeta.
+    useOpenRequestStore.getState().set("http", null);
+    useCollectionsStore.getState().setActiveRequest(null);
+    set(defaultState);
+  },
 }));

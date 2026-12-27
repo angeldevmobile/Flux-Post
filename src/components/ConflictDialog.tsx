@@ -5,65 +5,42 @@ import { defineThemes } from "@/components/CodeEditor";
 import { useSettingsStore } from "@/stores/settings";
 import { useConflictsStore, type Conflict } from "@/stores/conflicts";
 import { keepLocalCollection, keepRemoteCollection } from "@/lib/sync";
-import type { Collection } from "@/stores/collections";
+import { keepBothVersions } from "@/lib/workspaceSync";
+import { canonicalJson } from "@/lib/canonical";
+import { toast } from "sonner";
 
-/**
- * Deja los dos lados en la misma forma para que el diff solo marque lo que de
- * verdad cambia.
- *
- * Hacen falta dos normalizaciones:
- *
- * 1. Ordenar las claves. El lado local llega con el orden de JavaScript y el
- *    remoto con el que Postgres le da al guardarlo como `jsonb`, que las
- *    reordena por longitud y alfabeticamente. Sin ordenar, practicamente cada
- *    linea sale marcada aunque el contenido sea identico.
- * 2. Quitar `expanded`, que es estado de la barra lateral y no contenido:
- *    abrir o cerrar una carpeta no es un cambio que resolver.
- * 3. Quitar lo vacio y lo nulo. Una coleccion recien leida del disco pasa por
- *    Rust, que rellena `params: {}`, `form: {}` y `extractors: []`; la que se
- *    subio desde memoria no los lleva. Significan lo mismo, asi que marcarlos
- *    como diferencia solo estorba a quien tiene que decidir.
- */
-function isEmpty(value: unknown): boolean {
-  if (value === null || value === undefined) return true;
-  if (Array.isArray(value)) return value.length === 0;
-  if (typeof value === "object") return Object.keys(value as object).length === 0;
-  return false;
+const ago = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+const QUIET = { height: 30, fontSize: 12, background: "var(--color-input)", color: "var(--color-fg-2)", border: "1px solid var(--color-border)" };
+/** La opcion recomendada. En un workspace es quedarse con las dos: ninguna borra lo de nadie. */
+const LOUD = { height: 30, fontSize: 12, background: "var(--color-accent)", color: "#fff", border: "1px solid var(--color-accent)" };
+
+function timeAgo(at: number): string {
+  const min = Math.round((at - Date.now()) / 60_000);
+  if (Math.abs(min) < 60) return ago.format(min, "minute");
+  if (Math.abs(min) < 60 * 24) return ago.format(Math.round(min / 60), "hour");
+  return ago.format(Math.round(min / (60 * 24)), "day");
 }
 
-function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === "object") {
-    const source = value as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(source).sort()) {
-      if (key === "expanded") continue;
-      const normalized = canonical(source[key]);
-      if (isEmpty(normalized)) continue;
-      out[key] = normalized;
-    }
-    return out;
-  }
-  return value;
-}
-
-function forDiff(collection: Collection): string {
-  return JSON.stringify(canonical(collection), null, 2);
-}
-
-function ConflictBody({ conflict, onDone }: { conflict: Conflict; onDone: () => void }) {
+function ConflictBody({ conflict, onDone, onLater }: {
+  conflict: Conflict; onDone: () => void; onLater: () => void;
+}) {
   const theme = useSettingsStore((s) => s.theme);
-  const [busy, setBusy] = useState<"local" | "remote" | null>(null);
+  const [busy, setBusy] = useState<"local" | "remote" | "both" | null>(null);
   const isDark =
     theme === "dark" ||
     (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
 
-  async function choose(side: "local" | "remote") {
+  const other = conflict.remoteBy ? `${conflict.remoteBy}'s` : "the cloud";
+
+  async function choose(side: "local" | "remote" | "both") {
     setBusy(side);
     try {
       if (side === "local") await keepLocalCollection(conflict);
-      else await keepRemoteCollection(conflict);
+      else if (side === "remote") await keepRemoteCollection(conflict);
+      else await keepBothVersions(conflict);
       onDone();
+    } catch (e) {
+      toast.error(String(e));
     } finally {
       setBusy(null);
     }
@@ -89,30 +66,34 @@ function ConflictBody({ conflict, onDone }: { conflict: Conflict; onDone: () => 
         </div>
         <div className="flex flex-col gap-0.5 flex-1 min-w-0">
           <span className="text-[15px] font-semibold truncate" style={{ color: "var(--color-fg)", letterSpacing: "-0.2px" }}>
-            {conflict.name} changed in two places
+            {conflict.workspaceId
+              ? `${conflict.name} was changed by someone else`
+              : `${conflict.name} changed in two places`}
           </span>
           <span className="text-[12px]" style={{ color: "var(--color-fg-3)" }}>
-            Nothing has been overwritten. Pick which version to keep. The other one is lost.
+            {conflict.workspaceId
+              ? `${conflict.remoteBy ?? "Someone"} saved this collection ${conflict.remoteAt ? timeAgo(conflict.remoteAt) : "recently"}, while you had changes of your own. Nothing is replaced until you choose.`
+              : "Nothing has been overwritten. Pick which version to keep. The other one is lost."}
           </span>
         </div>
-        <button onClick={onDone} className="shrink-0 hover:opacity-70 transition-opacity" title="Decide later">
+        <button onClick={onLater} className="shrink-0 hover:opacity-70 transition-opacity" title="Decide later">
           <X size={16} style={{ color: "var(--color-fg-4)" }} />
         </button>
       </div>
 
       <div className="flex items-center gap-2 px-5 pb-2">
         <span className="text-[10px] font-semibold uppercase tracking-wide flex-1" style={{ color: "var(--color-fg-4)" }}>
-          This machine
+          {conflict.workspaceId ? "Your version" : "This machine"}
         </span>
         <span className="text-[10px] font-semibold uppercase tracking-wide flex-1" style={{ color: "var(--color-fg-4)" }}>
-          Cloud &middot; version {conflict.remoteVersion}
+          {conflict.workspaceId ? `${other} version` : <>Cloud &middot; version {conflict.remoteVersion}</>}
         </span>
       </div>
 
       <div className="flex-1 min-h-0" style={{ borderTop: "1px solid var(--color-border)" }}>
         <DiffEditor
-          original={forDiff(conflict.local)}
-          modified={forDiff(conflict.remote)}
+          original={canonicalJson(conflict.local)}
+          modified={canonicalJson(conflict.remote)}
           language="json"
           theme={isDark ? "flux-dark" : "flux-light"}
           beforeMount={defineThemes}
@@ -137,21 +118,31 @@ function ConflictBody({ conflict, onDone }: { conflict: Conflict; onDone: () => 
         className="flex items-center justify-end gap-2 px-5 py-3.5"
         style={{ borderTop: "1px solid var(--color-border)", background: "var(--color-topbar)" }}
       >
+        {conflict.workspaceId && (
+          <button
+            onClick={() => choose("both")}
+            disabled={busy !== null}
+            className="px-3 rounded transition-opacity hover:opacity-80 disabled:opacity-50"
+            style={LOUD}
+          >
+            {busy === "both" ? "Applying…" : "Keep both as copies"}
+          </button>
+        )}
         <button
           onClick={() => choose("remote")}
           disabled={busy !== null}
           className="px-3 rounded transition-opacity hover:opacity-80 disabled:opacity-50"
-          style={{ height: 30, fontSize: 12, background: "var(--color-input)", color: "var(--color-fg-2)", border: "1px solid var(--color-border)" }}
+          style={QUIET}
         >
-          {busy === "remote" ? "Applying…" : "Keep the cloud version"}
+          {busy === "remote" ? "Applying…" : conflict.workspaceId ? `Use ${other} version` : "Keep the cloud version"}
         </button>
         <button
           onClick={() => choose("local")}
           disabled={busy !== null}
           className="px-3 rounded transition-opacity hover:opacity-80 disabled:opacity-50"
-          style={{ height: 30, fontSize: 12, background: "var(--color-accent)", color: "#fff", border: "1px solid var(--color-accent)" }}
+          style={conflict.workspaceId ? QUIET : LOUD}
         >
-          {busy === "local" ? "Applying…" : "Keep this machine's version"}
+          {busy === "local" ? "Applying…" : conflict.workspaceId ? "Keep mine" : "Keep this machine's version"}
         </button>
       </div>
     </div>
@@ -166,12 +157,15 @@ function ConflictBody({ conflict, onDone }: { conflict: Conflict; onDone: () => 
 export function ConflictDialog() {
   const conflicts = useConflictsStore((s) => s.conflicts);
   const clear = useConflictsStore((s) => s.clear);
-  const current = conflicts[0];
+  const update = useConflictsStore((s) => s.update);
+  const current = conflicts.find((c) => !c.postponed);
   if (!current) return null;
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center" style={{ background: "#00000090" }}>
-      <ConflictBody key={current.id} conflict={current} onDone={() => clear(current.id)} />
+      <ConflictBody key={current.id} conflict={current} onDone={() => clear(current.id)}
+        // En un workspace sigue pendiente, y la barra lateral lo recuerda.
+        onLater={() => current.workspaceId ? update(current.id, { postponed: true }) : clear(current.id)} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type {
-  CollectionAuth, CollectionExtractor, CollectionGraphql,
+  CollectionAuth, CollectionExtractor, CollectionGraphql, DisabledRows, KeyValuePair,
   CollectionRequest, CollectionScripts, HttpMethod,
 } from "@/lib/tauri";
 import type { AuthType, ApiKeyTarget, OAuthGrantType, BodyType, Extractor } from "@/stores/request";
@@ -45,10 +45,22 @@ const enabledPairs = (rows: { key: string; value: string; enabled: boolean }[]) 
   return out;
 };
 
-const rows = (map: Record<string, string> | undefined, prefix: string) =>
-  Object.entries(map ?? {}).map(([key, value], i) => ({
-    id: `${prefix}-${i}`, key, value, enabled: true,
-  }));
+/** Las filas desmarcadas. Sin nombre no hay nada que conservar. */
+export const disabledPairs = (rows: (KeyValuePair & { enabled: boolean })[]): KeyValuePair[] =>
+  rows.filter(r => !r.enabled && r.key.trim()).map(r => ({ key: r.key.trim(), value: r.value }));
+
+/** Solo las listas con algo; `undefined` si no hay ninguna. */
+export function compactDisabled(d: DisabledRows): DisabledRows | undefined {
+  const entries = Object.entries(d).filter(([, list]) => list?.length);
+  return entries.length ? Object.fromEntries(entries) as DisabledRows : undefined;
+}
+
+/** Filas de una tabla: primero lo que se envia y despues lo desmarcado. */
+export const rows = (map: Record<string, string> | undefined, off: KeyValuePair[] | undefined, prefix: string) =>
+  [
+    ...Object.entries(map ?? {}).map(([key, value]) => ({ key, value, enabled: true })),
+    ...(off ?? []).map(({ key, value }) => ({ key, value, enabled: false })),
+  ].map((r, i) => ({ id: `${prefix}-${i}`, ...r }));
 
 const clean = (s: string) => (s.trim() ? s : undefined);
 
@@ -102,6 +114,14 @@ export function toCollectionRequest(
   const extractors: CollectionExtractor[] = s.extractors
     .filter(e => e.enabled && e.path.trim() && e.variable.trim())
     .map(e => ({ path: e.path.trim(), variable: e.variable.trim() }));
+  const disabled = compactDisabled({
+    headers: disabledPairs(s.headers),
+    params: disabledPairs(s.params),
+    form: disabledPairs(s.formFields),
+    extractors: s.extractors
+      .filter(e => !e.enabled && e.path.trim() && e.variable.trim())
+      .map(e => ({ path: e.path.trim(), variable: e.variable.trim() })),
+  });
 
   const params = enabledPairs(s.params);
   const form = enabledPairs(s.formFields);
@@ -123,6 +143,7 @@ export function toCollectionRequest(
     auth: toAuth(s),
     scripts: hasScripts ? scripts : undefined,
     extractors: extractors.length ? extractors : undefined,
+    disabled,
     tests: meta.tests ?? [],
   };
 }
@@ -137,18 +158,19 @@ export function fromCollectionRequest(req: CollectionRequest, baseUrl?: string) 
   return {
     method: req.method,
     url: resolveRequestUrl(baseUrl, req.path),
-    headers: rows(req.headers, "h"),
-    params: rows(req.params, "p"),
+    headers: rows(req.headers, req.disabled?.headers, "h"),
+    params: rows(req.params, req.disabled?.params, "p"),
     body: req.body ?? "",
     bodyType: (req.bodyType ?? "none") as BodyType,
-    formFields: rows(req.form, "f"),
+    formFields: rows(req.form, req.disabled?.form, "f"),
     graphqlQuery: req.graphql?.query ?? "",
     graphqlVariables: req.graphql?.variables ?? "",
     preRequestScript: req.scripts?.preRequest ?? "",
     postResponseScript: req.scripts?.postResponse ?? "",
-    extractors: (req.extractors ?? []).map((e, i) => ({
-      id: `e-${i}`, path: e.path, variable: e.variable, enabled: true,
-    })),
+    extractors: [
+      ...(req.extractors ?? []).map(e => ({ ...e, enabled: true })),
+      ...(req.disabled?.extractors ?? []).map(e => ({ ...e, enabled: false })),
+    ].map((e, i) => ({ id: `e-${i}`, path: e.path, variable: e.variable, enabled: e.enabled })),
     authType: (a?.type ?? "none") as AuthType,
     authBearer: a?.token ?? "",
     authBasicUser: a?.username ?? "",

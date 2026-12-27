@@ -1,5 +1,6 @@
 import type { Collection, CollectionFolder, CollectionRequest } from "@/stores/collections";
-import type { HttpMethod } from "@/lib/tauri";
+import type { DisabledRows, HttpMethod } from "@/lib/tauri";
+import { compactDisabled } from "@/lib/requestFidelity";
 import { HTTP_METHODS } from "@/lib/methods";
 
 function uuid() {
@@ -95,6 +96,20 @@ function postmanScripts(events: PostmanEvent[] | undefined): CollectionRequest["
   return { ...(pre ? { preRequest: pre } : {}), ...(post ? { postResponse: post } : {}) };
 }
 
+/** Lo que en Postman esta desmarcado. */
+const switchedOff = (rows: { key: string; value?: string; disabled?: boolean }[] | undefined) =>
+  (rows ?? []).filter(r => r.disabled && r.key).map(r => ({ key: r.key, value: String(r.value ?? "") }));
+
+function postmanDisabled(req: PostmanRequest): DisabledRows | undefined {
+  const { body } = req;
+  return compactDisabled({
+    headers: switchedOff(req.header),
+    params: typeof req.url === "string" ? [] : switchedOff(req.url?.query),
+    form: body?.mode === "urlencoded" ? switchedOff(body.urlencoded)
+      : body?.mode === "formdata" ? switchedOff(body.formdata) : [],
+  });
+}
+
 /** Devuelve el cuerpo y el `bodyType` que le corresponde en Flux. */
 function postmanBody(body: PostmanBody | undefined): Pick<CollectionRequest, "body" | "bodyType" | "form" | "graphql"> {
   if (!body?.mode) return {};
@@ -147,6 +162,7 @@ function postmanItemToRequest(
   // El auth de la coleccion aplica a las requests que no traen el suyo.
   const auth = postmanAuthToFlux(req.auth ?? item.auth ?? inheritedAuth);
   const scripts = postmanScripts(item.event);
+  const disabled = postmanDisabled(req);
 
   return {
     id: `${prefix}-${idx}`,
@@ -158,6 +174,7 @@ function postmanItemToRequest(
     ...postmanBody(req.body),
     ...(auth ? { auth } : {}),
     ...(scripts ? { scripts } : {}),
+    ...(disabled ? { disabled } : {}),
     tests: [],
   };
 }

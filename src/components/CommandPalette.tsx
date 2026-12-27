@@ -5,6 +5,8 @@ import { useCollectionsStore } from "@/stores/collections";
 import { useRequestStore } from "@/stores/request";
 import { getHistory } from "@/lib/tauri";
 import type { HistoryEntry } from "@/lib/tauri";
+import { openRequest } from "@/lib/openRequest";
+import { allRequests } from "@/lib/collectionTree";
 import { methodColor, methodBg } from "@/lib/methods";
 
 interface CommandPaletteProps {
@@ -19,9 +21,8 @@ interface Result {
   label: string;
   subtitle: string;
   url: string;
-  collectionId?: string;
-  body?: string;
-  headers?: Record<string, string>;
+  /** Las guardadas se abren enteras, con su auth y sus scripts. */
+  open?: () => Promise<void>;
 }
 
 export function CommandPalette({ open, onClose }: CommandPaletteProps) {
@@ -30,7 +31,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const { collections } = useCollectionsStore();
-  const { setMethod, setUrl, setBody, setBodyType, setHeaders, reset: resetRequest } = useRequestStore();
+  const { setMethod, setUrl, reset: resetRequest } = useRequestStore();
 
   useEffect(() => {
     if (open) {
@@ -42,16 +43,14 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   }, [open]);
 
   const collectionResults: Result[] = collections.flatMap(col =>
-    col.requests.map(req => ({
+    allRequests(col).map(req => ({
       id: req.id,
       kind: "collection" as const,
       method: req.method,
       label: req.name,
       subtitle: col.name,
       url: resolveRequestUrl(col.baseUrl, req.path),
-      collectionId: col.id,
-      body: req.body,
-      headers: req.headers,
+      open: () => openRequest(col, req),
     }))
   );
 
@@ -74,29 +73,17 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     : [...collectionResults, ...historyResults.slice(0, 8)];
 
   const loadResult = useCallback((r: Result) => {
-    // Clear auth, scripts and extractors the result does not carry, so they
-    // are not sent along to a different host.
-    resetRequest();
-    setMethod(r.method as any);
-    setUrl(r.url);
-    if (r.body) {
-      setBody(r.body);
-      setBodyType("json");
+    if (r.open) {
+      void r.open();
     } else {
-      setBody("");
-      setBodyType("none");
-    }
-    if (r.headers && Object.keys(r.headers).length > 0) {
-      const entries = Object.entries(r.headers).map(([k, v], i) => ({
-        id: `h-${i}`,
-        key: k,
-        value: v,
-        enabled: true,
-      }));
-      setHeaders(entries);
+      // Clear auth, scripts and extractors history does not carry, so they
+      // are not sent along to a different host.
+      resetRequest();
+      setMethod(r.method as any);
+      setUrl(r.url);
     }
     onClose();
-  }, [setMethod, setUrl, setBody, setBodyType, setHeaders, onClose]);
+  }, [setMethod, setUrl, resetRequest, onClose]);
 
   useEffect(() => {
     if (!open) return;

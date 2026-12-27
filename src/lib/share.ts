@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import type { Collection, CollectionAuth, CollectionFolder, CollectionRequest } from "@/lib/tauri";
+import type { Collection, CollectionAuth, CollectionFolder, CollectionRequest, DisabledRows, KeyValuePair } from "@/lib/tauri";
 
 /**
  * Colecciones compartidas por link.
@@ -120,15 +120,30 @@ class Sanitizer {
     return out;
   }
 
-  params(p: Record<string, string> | undefined, scope: string, label: string): Record<string, string> | undefined {
+  params(p: Record<string, string> | undefined, scope: string, label: string, what = "param"): Record<string, string> | undefined {
     if (!p) return p;
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(p)) {
       out[k] = SENSITIVE_NAME.test(k) && v.trim() && !hasReference(v)
-        ? this.note(`${label} › param ${k}`, varName(scope, suffixFor(k)))
+        ? this.note(`${label} › ${what} ${k}`, varName(scope, suffixFor(k)))
         : v;
     }
     return out;
+  }
+
+  /** Lo desmarcado tambien viaja, y un token desactivado sigue siendo un token. */
+  disabled(d: DisabledRows | undefined, scope: string, label: string): DisabledRows | undefined {
+    if (!d) return d;
+    const each = (list: KeyValuePair[] | undefined, clean: "headers" | "params") => list?.map(({ key, value }) => ({
+      key, value: this[clean]({ [key]: value }, scope, `${label} (disabled)`)![key],
+    }));
+    return {
+      ...d,
+      headers: each(d.headers, "headers"),
+      params: each(d.params, "params"),
+      form: each(d.form, "params"),
+      metadata: each(d.metadata, "headers"),
+    };
   }
 
   /** La query que va escrita dentro del path: `/users?api_key=abc`. */
@@ -158,7 +173,9 @@ class Sanitizer {
       path: this.path(r.path, r.name, label),
       headers: this.headers(r.headers, r.name, label) ?? {},
       params: this.params(r.params, r.name, label),
+      form: this.params(r.form, r.name, label, "field"),
       auth: this.auth(r.auth, r.name, label),
+      disabled: this.disabled(r.disabled, r.name, label),
       grpc: r.grpc
         ? { ...r.grpc, metadata: this.headers(r.grpc.metadata, r.name, `${label} (gRPC)`) ?? {} }
         : r.grpc,
@@ -186,7 +203,7 @@ function decodeSafe(s: string): string {
  * La coleccion tal como puede salir del equipo.
  *
  * Cambia por `{{VAR}}` las credenciales literales en auth, headers sensibles,
- * parametros y la query del path, a todos los niveles. Quita lo que solo tiene
+ * parametros, campos de formulario y la query del path, a todos los niveles. Quita lo que solo tiene
  * sentido en esta maquina (`rootDir`, `group`).
  *
  * No toca bodies ni scripts: ahi un secreto no se puede reconocer sin romper lo
@@ -215,7 +232,7 @@ export function sanitizeForShare(col: Collection): SanitizeResult {
 /** Las scripts y los bodies van tal cual: se avisa si hay alguno. */
 export function hasUnscannedContent(col: Collection): boolean {
   const reqHas = (r: CollectionRequest) =>
-    !!(r.body?.trim() || r.scripts?.preRequest?.trim() || r.scripts?.postResponse?.trim());
+    !!(r.body?.trim() || r.graphql?.query?.trim() || r.graphql?.variables?.trim() || r.scripts?.preRequest?.trim() || r.scripts?.postResponse?.trim());
   const folderHas = (f: CollectionFolder): boolean =>
     !!(f.scripts?.preRequest?.trim() || f.scripts?.postResponse?.trim()) ||
     f.requests.some(reqHas) || (f.folders ?? []).some(folderHas);

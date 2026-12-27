@@ -72,6 +72,17 @@ export function addRoot(dir: string): string[] {
   return write([...roots, clean]);
 }
 
+/** La carpeta del workspace abierto; `null` en Personal. La gestiona `workspaceSync.ts`. */
+let workspaceRoot: string | null = null;
+export function setWorkspaceRoot(dir: string | null): void {
+  workspaceRoot = dir;
+}
+
+/** Las carpetas que se estan viendo: las del usuario, o la del workspace abierto. */
+export function visibleRoots(): string[] {
+  return workspaceRoot ? [workspaceRoot] : getRoots();
+}
+
 export function removeRoot(dir: string): string[] {
   const clean = normalizeRoot(dir);
   return write(getRoots().filter((r) => r !== clean));
@@ -96,7 +107,7 @@ export function rootFor(
   if (collection.rootDir) return collection.rootDir;
   const known = loaded.find((c) => c.id === collection.id)?.rootDir;
   if (known) return known;
-  return getRoots()[0] ?? null;
+  return visibleRoots()[0] ?? null;
 }
 
 /** Nombre corto de una raiz, para la barra lateral. */
@@ -163,7 +174,7 @@ export async function loadAllRoots(): Promise<{ collections: Collection[]; faile
   const groups: { root: string; collections: Collection[] }[] = [];
   const failed: string[] = [];
 
-  for (const root of getRoots()) {
+  for (const root of visibleRoots()) {
     try {
       groups.push({ root, collections: await loadCollections(root) });
     } catch {

@@ -300,3 +300,18 @@ describe("exportOpenAPI fidelity", () => {
     expect(body.content["application/json"].example.query).toBe("{ me }");
   });
 });
+
+it("keeps unticked rows unticked through Postman", () => {
+  const disabled = {
+    headers: [{ key: "X-A", value: "1" }], params: [{ key: "p", value: "2" }], form: [{ key: "f", value: "3" }],
+  };
+  const doc = JSON.parse(exportPostman({
+    id: "c", name: "C", expanded: true, folders: [],
+    requests: [{ id: "r", name: "R", method: "POST", path: "https://a.dev/x", headers: { "X-B": "4" }, bodyType: "form", tests: [], disabled }],
+  }));
+  expect(doc.item[0].request.header).toEqual([{ key: "X-B", value: "4" }, { key: "X-A", value: "1", disabled: true }]);
+  const back = importPostman(doc).requests[0];
+  expect(back.disabled).toEqual(disabled);
+  expect(back.headers).toEqual({ "X-B": "4" });
+  expect(back.params).toBeUndefined();
+});

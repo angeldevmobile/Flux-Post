@@ -5,6 +5,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/): version
 
 ---
 
+## [Unreleased]
+
+### Added
+- Saving a request that came from a collection updates it. Until now Save always added another copy. Ctrl+S saves straight away, and the save menu also offers "Save as new". The name, tests and folder of the request are kept, and so is a path relative to the collection's base URL. If the saved request changed after you opened it, Flux asks before replacing it. Works for HTTP and gRPC.
+- Unticked headers, params, form fields, gRPC metadata and extractors are saved with the request and come back unticked. Until now saving dropped them. They go in a separate `disabled` block of the YAML, so the CLI and older versions of Flux never send them; an older version that saves the file still drops them. Postman import and export keep them too, and sharing a collection replaces their credentials like the rest.
+- Ctrl+K finds requests inside folders, not only at the top level of a collection.
+
+### Security
+- Sharing a collection by link sent form fields such as `password` or `client_secret` as they were written, without warning. They are now replaced by a `{{VARIABLE}}` like headers and params. Links created before this still hold the original value: revoke them and create new ones if a collection had a credential in a form field. The dialog now also warns when a collection has GraphQL queries or variables, which are sent as they are.
+
+### Fixed
+- Opening a saved request from Ctrl+K left out its auth, params, scripts and body type. It opens complete now.
+- Loading a request from history, or one of the examples, kept using the inherited auth and headers of the collection request that was open before.
+- Opening a gRPC request without payload or metadata kept those of the previous one.
+
 ## [0.3.2] - 2026-12-27
 
 ### Added

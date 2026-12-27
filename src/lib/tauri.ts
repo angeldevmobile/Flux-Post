@@ -193,6 +193,17 @@ export interface CollectionGraphql {
   variables?: string;
 }
 
+/** Lo desmarcado, en el orden de la tabla. No se envia nunca. */
+export interface DisabledRows {
+  headers?: KeyValuePair[];
+  params?: KeyValuePair[];
+  form?: KeyValuePair[];
+  /** gRPC */
+  metadata?: KeyValuePair[];
+  extractors?: CollectionExtractor[];
+}
+export interface KeyValuePair { key: string; value: string }
+
 export interface CollectionRequest {
   id: string;
   name: string;
@@ -209,6 +220,8 @@ export interface CollectionRequest {
   auth?: CollectionAuth;
   scripts?: CollectionScripts;
   extractors?: CollectionExtractor[];
+  /** Aparte de `headers`, `params`…, que solo llevan lo que se envia. */
+  disabled?: DisabledRows;
   tests: { assert: string }[];
   // gRPC
   grpc?: GrpcRequestFields;
@@ -255,8 +268,20 @@ export async function createCollectionsDir(dir: string): Promise<void> {
   return invoke("create_collections_dir", { dir });
 }
 
-export async function saveCollection(dir: string, collection: Collection): Promise<void> {
-  return invoke("save_collection", { dir, collection });
+type SaveInterceptor = (dir: string, collection: Collection, write: () => Promise<void>) => Promise<void> | null;
+let interceptSave: SaveInterceptor | null = null;
+
+/** Los workspaces comprueban el rol y apuntan el cambio antes de escribir. */
+export function setSaveInterceptor(fn: SaveInterceptor): void {
+  interceptSave = fn;
+}
+
+/** `raw`: lo que baja del servidor, que no es una edicion del usuario. */
+export async function saveCollection(
+  dir: string, collection: Collection, opts: { raw?: boolean } = {},
+): Promise<void> {
+  const write = () => invoke<void>("save_collection", { dir, collection });
+  return (!opts.raw && interceptSave?.(dir, collection, write)) || write();
 }
 
 

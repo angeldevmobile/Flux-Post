@@ -4,6 +4,8 @@ import { checkSchemaVersion } from "@/lib/schemaVersion";
 import { getEntry, markDirty, markSynced, decidePull } from "@/lib/syncVersions";
 import { useConflictsStore, type Conflict } from "@/stores/conflicts";
 import { useSettingsStore } from "@/stores/settings";
+import { useWorkspacesStore } from "@/stores/workspaces";
+import { isWorkspaceDir, resolveWorkspaceConflict, startWorkspaces } from "@/lib/workspaceSync";
 import { useCollectionsStore, type Collection } from "@/stores/collections";
 import { useEnvironmentStore, type Environment } from "@/stores/environment";
 
@@ -161,6 +163,10 @@ export type PushResult =
  * nunca le cuesta al usuario lo que acaba de teclear.
  */
 export async function pushCollection(collection: Collection): Promise<PushResult> {
+  // Las de un workspace van a su servidor, no a la nube personal: ya las ha
+  // apuntado `workspaceSync` al guardarlas.
+  if (isWorkspaceDir(collection.rootDir)) return { status: "saved" };
+
   // Antes de intentarlo, no despues: si esto se queda a medias (sin red, la
   // app cerrada, un fallo del servidor) la coleccion tiene que quedar marcada
   // como no confirmada, para que el pull no la pise mas tarde.
@@ -204,7 +210,19 @@ export async function pushCollection(collection: Collection): Promise<PushResult
   }
 }
 
+let pendingPull: string | null = null;
+
+/** Con un workspace abierto no se ven las personales: se deja para la vuelta. */
+export async function resumeCollectionsPull(): Promise<void> {
+  const userId = pendingPull;
+  pendingPull = null;
+  if (userId) await pullCollections(userId).catch(() => {});
+}
+
+const personalHidden = () => useWorkspacesStore.getState().activeId !== null;
+
 async function pullCollections(userId: string) {
+  if (personalHidden()) { pendingPull = userId; return; }
   const { data } = await supabase
     .from("flux_collections")
     .select("data, version")
@@ -213,6 +231,7 @@ async function pullCollections(userId: string) {
   if (!data) return;
 
   for (const row of data) {
+    if (personalHidden()) { pendingPull = userId; return; }
     const remote = row.data as Collection;
     const remoteVersion = row.version as number;
     const store = useCollectionsStore.getState();
@@ -426,13 +445,15 @@ export function stopEnvironmentsSync() {
  * ella el guardado deja de ser un conflicto y pasa el control de la RPC. No es
  * saltarse la comprobacion, es declarar que se ha visto lo que habia.
  */
-export async function keepLocalCollection(conflict: Conflict): Promise<PushResult> {
+export async function keepLocalCollection(conflict: Conflict): Promise<PushResult | void> {
+  if (conflict.workspaceId) return resolveWorkspaceConflict(conflict, "local");
   markSynced(conflict.id, conflict.remoteVersion);
   return pushCollection(conflict.local);
 }
 
 /** Se queda la version del servidor y descarta la local. */
 export async function keepRemoteCollection(conflict: Conflict): Promise<void> {
+  if (conflict.workspaceId) return resolveWorkspaceConflict(conflict, "remote");
   await adoptRemoteCollection(conflict.remote, conflict.remoteVersion);
 }
 
@@ -494,4 +515,6 @@ export async function syncOnLogin(userId: string) {
   } finally {
     _syncInProgress = false;
   }
+  // Despues de lo personal, para no cambiar de carpeta a mitad.
+  await startWorkspaces(userId);
 }

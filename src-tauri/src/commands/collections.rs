@@ -104,6 +104,31 @@ pub struct YamlGraphql {
     pub variables: Option<String>,
 }
 
+/// Lo que esta desmarcado en la peticion. Va aparte de `headers`, `params` y
+/// demas a proposito: quien no conoce este bloque (el CLI, una version anterior
+/// de Flux) lo ignora, en vez de enviar algo que el usuario desactivo. En lista
+/// y no en mapa: dos valores alternativos de la misma cabecera son lo normal.
+#[derive(Debug, Deserialize, Serialize, Clone, Default)]
+pub struct YamlDisabled {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<YamlPair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub params: Vec<YamlPair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub form: Vec<YamlPair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub metadata: Vec<YamlPair>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extractors: Vec<YamlExtractor>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Clone, PartialEq)]
+pub struct YamlPair {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct YamlRequest {
     // Absent in collections written before stable ids; the loader falls back to
@@ -142,6 +167,8 @@ struct YamlRequest {
     scripts: Option<YamlScripts>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     extractors: Vec<YamlExtractor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    disabled: Option<YamlDisabled>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tests: Vec<YamlTest>,
     // gRPC fields (inlined)
@@ -241,6 +268,8 @@ pub struct RequestOut {
     pub scripts: Option<YamlScripts>,
     #[serde(default)]
     pub extractors: Vec<YamlExtractor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disabled: Option<YamlDisabled>,
     #[serde(default)]
     pub tests: Vec<TestAssertion>,
     // gRPC
@@ -312,6 +341,7 @@ fn yaml_req_to_out(r: YamlRequest, id: String) -> RequestOut {
         auth: r.auth,
         scripts: r.scripts,
         extractors: r.extractors,
+        disabled: r.disabled,
         tests: r.tests.into_iter().map(|t| TestAssertion { assert: t.assert }).collect(),
         grpc,
     }
@@ -342,6 +372,7 @@ fn out_to_yaml_req(r: RequestOut) -> YamlRequest {
         auth: r.auth,
         scripts: r.scripts,
         extractors: r.extractors,
+        disabled: r.disabled,
         tests: r.tests.into_iter().map(|t| YamlTest { assert: t.assert }).collect(),
         grpc,
     }
@@ -674,6 +705,37 @@ requests:
         for absent in ["auth:", "scripts:", "graphql:", "extractors:", "params:", "form:"] {
             assert!(!written.contains(absent), "{absent} written into:\n{written}");
         }
+    }
+
+    #[test]
+    fn disabled_rows_survive_a_save_apart_from_the_active_ones() {
+        let col = round_trip(
+            r#"
+name: API
+requests:
+  - name: R
+    method: GET
+    path: /x
+    headers:
+      X-Env: prod
+    disabled:
+      headers:
+        - key: X-Env
+          value: dev
+        - key: X-Env
+          value: staging
+      extractors:
+        - path: $.id
+          variable: id
+"#,
+        );
+        let r = &col.requests[0];
+        assert_eq!(r.headers.len(), 1);
+        let off = r.disabled.as_ref().expect("disabled preserved");
+        assert_eq!(off.headers.iter().map(|p| p.value.as_str()).collect::<Vec<_>>(), ["dev", "staging"]);
+        assert_eq!(off.extractors.len(), 1);
+        let written = serde_yaml::to_string(&col).unwrap();
+        assert!(!written.contains("params"), "empty list written:\n{written}");
     }
 
     #[test]

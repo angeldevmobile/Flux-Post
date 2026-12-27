@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { resolveRequestUrl, appendQuery } from "@/lib/requestUrl";
+import { resolveRequestUrl, appendQuery, toRequestPath } from "@/lib/requestUrl";
 
 describe("resolveRequestUrl", () => {
   it("joins with exactly one slash", () => {
@@ -61,5 +61,27 @@ describe("appendQuery", () => {
     expect(appendQuery("https://api.example.com/x", { "": "1", a: "2" })).toBe(
       "https://api.example.com/x?a=2",
     );
+  });
+});
+
+describe("toRequestPath", () => {
+  it("gives back a path that resolves to the same url", () => {
+    for (const base of [undefined, "", "https://a.dev", "https://a.dev/v1/", "{{HOST}}", " https://a.dev "]) {
+      for (const original of ["", "/", "/x", "x", "https://other.dev/x", "//x"]) {
+        for (const url of ["", "https://a.dev", "https://a.dev/x?y=1", "https://a.dev?x", "https://a.dev/v1/z", "https://a.dev.evil.com/x",
+          "https://a.dev//x", "{{HOST}}/x", "/x", resolveRequestUrl(base, original)]) {
+          // Con baseUrl no hay ruta que de una url relativa o vacia.
+          if (base?.trim() && !/^(https:|\{\{)/.test(url)) continue;
+          if (base?.trim() && url.startsWith("{{") && base !== "{{HOST}}") continue;
+          expect(resolveRequestUrl(base, toRequestPath(base, original, url)), `${base} ${original} ${url}`).toBe(url);
+        }
+      }
+    }
+  });
+  it("keeps paths relative, in the style they had", () => {
+    expect(toRequestPath("https://a.dev/v1", "/x", "https://a.dev/v1/y")).toBe("/y");
+    expect(toRequestPath("https://a.dev/v1", "x", "https://a.dev/v1/y")).toBe("y");
+    expect(toRequestPath("https://a.dev", "/x", "https://a.dev.evil.com/x")).toBe("https://a.dev.evil.com/x");
+    expect(toRequestPath("https://a.dev", "https://a.dev/x", "https://a.dev/y")).toBe("https://a.dev/y");
   });
 });

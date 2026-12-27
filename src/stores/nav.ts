@@ -9,6 +9,14 @@ interface NavStore {
   pendingAiSettings: boolean;
   openAiSettings: () => void;
   clearAiSettings: () => void;
+  /** Una invitacion a un workspace que espera a que haya sesion. */
+  pendingInvite: string | null;
+  openInvite: (token: string) => void;
+  clearInvite: () => void;
+  /** Abre Settings en Workspace. */
+  pendingWorkspaceSettings: boolean;
+  openWorkspaceSettings: () => void;
+  clearWorkspaceSettings: () => void;
   /**
    * Un link compartido que llego por `flux://share/…` y espera a que la barra
    * lateral lo abra. Vive aqui porque el deep link llega en `App` y la barra
@@ -19,6 +27,8 @@ interface NavStore {
   clearShare: () => void;
 }
 
+const INVITE_KEY = "flux-pending-invite";
+
 export const useNavStore = create<NavStore>((set) => ({
   pendingRoute: null,
   navigate: (route) => set({ pendingRoute: route }),
@@ -26,6 +36,13 @@ export const useNavStore = create<NavStore>((set) => ({
   pendingAiSettings: false,
   openAiSettings: () => set({ pendingAiSettings: true, pendingRoute: "settings" }),
   clearAiSettings: () => set({ pendingAiSettings: false }),
+  // En sessionStorage: iniciar sesion para aceptarla recarga la ventana.
+  pendingInvite: typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(INVITE_KEY),
+  openInvite: (token) => { sessionStorage.setItem(INVITE_KEY, token); set({ pendingInvite: token }); },
+  clearInvite: () => { sessionStorage.removeItem(INVITE_KEY); set({ pendingInvite: null }); },
+  pendingWorkspaceSettings: false,
+  openWorkspaceSettings: () => set({ pendingWorkspaceSettings: true, pendingRoute: "settings" }),
+  clearWorkspaceSettings: () => set({ pendingWorkspaceSettings: false }),
   pendingShareId: null,
   openShare: (id) => set({ pendingShareId: id, pendingRoute: "collections" }),
   clearShare: () => set({ pendingShareId: null }),

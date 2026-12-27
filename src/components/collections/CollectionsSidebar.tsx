@@ -1,11 +1,10 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { ChevronRight, Plus, Search, FolderOpen, RefreshCw, Folder, Upload, Download, Play, Network, GitBranch, Trash2, X, FileText, Shield, Link2 } from "lucide-react";
 import { useCollectionsStore } from "@/stores/collections";
-import { useRequestStore } from "@/stores/request";
-import { fromCollectionRequest } from "@/lib/requestFidelity";
-import { useGrpcStore } from "@/stores/grpcStore";
+import { openRequest } from "@/lib/openRequest";
+import { findRequest } from "@/lib/collectionTree";
 import { useNavStore } from "@/stores/nav";
-import { saveCollection, grpcLoadProtoById, deleteYamlFile, clearRootYamlFiles, createCollectionsDir } from "@/lib/tauri";
+import { saveCollection, deleteYamlFile, clearRootYamlFiles, createCollectionsDir } from "@/lib/tauri";
 import { pushCollection } from "@/lib/sync";
 import { useUserStore } from "@/stores/user";
 import { methodColor, methodBg } from "@/lib/methods";
@@ -25,9 +24,16 @@ import {
   duplicateRequest, moveRequest, moveRequestBetween, folderContaining,
 } from "@/lib/collectionTree";
 import {
-  getRoots, addRoot, removeRoot, rootFor, rootLabel, loadAllRoots,
+  getRoots, visibleRoots, addRoot, removeRoot, rootFor, rootLabel, loadAllRoots,
 } from "@/lib/collectionRoots";
 import type { CollectionRequest, CollectionFolder, Collection } from "@/stores/collections";
+import type { Workspace } from "@/lib/workspaceApi";
+import { canEdit, useActiveWorkspace, useWorkspacesStore } from "@/stores/workspaces";
+import {
+  copyToWorkspace, deleteWorkspaceCollection, forWorkspace, newWorkspaceCollectionId, syncWorkspace, workspaceDir,
+} from "@/lib/workspaceSync";
+import { WorkspaceStatus } from "@/components/workspaces/WorkspaceStatus";
+import { plural } from "@/components/workspaces/ui";
 
 function MethodPill({ method }: { method: string }) {
   return (
@@ -287,12 +293,19 @@ function FolderRow({
 }
 
 export function CollectionsSidebar() {
-  const { collections, activeRequestId, setActiveRequest, toggleCollection, toggleFolder } = useCollectionsStore();
-  const resetRequest = useRequestStore(s => s.reset);
-  const { setProtoId, setServices, setEndpoint, setSelectedService, setSelectedMethod, setPayload, setMetadata } = useGrpcStore();
-  const { navigate, pendingShareId, clearShare } = useNavStore();
+  const { collections, activeRequestId, toggleCollection, toggleFolder } = useCollectionsStore();
+  const { pendingShareId, clearShare } = useNavStore();
   const [search, setSearch] = useState("");
-  const [roots, setRoots] = useState<string[]>(() => getRoots());
+  const [localRoots, setRoots] = useState<string[]>(() => getRoots());
+  const workspace = useActiveWorkspace();
+  const workspaces = useWorkspacesStore(s => s.list);
+  // En un workspace solo se ve su carpeta, que gestiona Flux.
+  const roots = useMemo(
+    () => workspace ? [workspaceDir(workspace.id)] : localRoots,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workspace?.id, localRoots],
+  );
+  const editable = !workspace || canEdit(workspace);
   const [failedRoots, setFailedRoots] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -334,9 +347,11 @@ export function CollectionsSidebar() {
     setLoading(false);
   }, []);
 
+  // Al cambiar de workspace carga `switchWorkspace`; aqui, al abrir la pantalla
+  // y al cambiar las carpetas propias.
   useEffect(() => {
-    reloadAll(roots);
-  }, [roots, reloadAll]);
+    reloadAll(visibleRoots());
+  }, [localRoots, reloadAll]);
 
   // Un `flux://share/…` que llego mientras la app estaba abierta o la arranco.
   useEffect(() => {
@@ -356,7 +371,8 @@ export function CollectionsSidebar() {
     const root = roots[0];
     if (!root) throw new Error("Open a collections folder first, then import.");
     const loaded = useCollectionsStore.getState().collections;
-    const free = loaded.some(c => c.id === col.id) ? toImportable(col, loaded.map(c => c.id)) : col;
+    const free = workspace ? forWorkspace(col)
+      : loaded.some(c => c.id === col.id) ? toImportable(col, loaded.map(c => c.id)) : col;
     await saveCollection(root, { ...free, rootDir: root });
     await reloadAll(roots);
     if (useUserStore.getState().user?.id) {
@@ -408,6 +424,10 @@ export function CollectionsSidebar() {
     if (!root) return;
     if (confirmDeleteId !== col.id) { setConfirmDeleteId(col.id); return; }
     setConfirmDeleteId(null);
+    if (workspace) {
+      try { await deleteWorkspaceCollection(col); } catch (e) { toast.error(e instanceof Error ? e.message : String(e)); }
+      return;
+    }
     try {
       // La subcarpeta la decide `group`, igual que en `save_collection`. El
       // prefijo del id no sirve: puede ser el nombre de la raiz si dos carpetas
@@ -549,7 +569,7 @@ export function CollectionsSidebar() {
   /** Crea un YAML nuevo en una raiz. El id es el nombre del fichero. */
   async function createCollection(root: string) {
     const existing = new Set(useCollectionsStore.getState().collections.map(c => c.id));
-    let id = "untitled";
+    let id = workspace ? newWorkspaceCollectionId("untitled") : "untitled";
     let n = 2;
     while (existing.has(id)) { id = `untitled-${n}`; n++; }
 
@@ -632,13 +652,34 @@ export function CollectionsSidebar() {
       : [{ label: "Already the only place here", onClick: () => {}, disabled: true }];
   }
 
+  async function copyTo(col: Collection, target: Workspace) {
+    try {
+      const replaced = await copyToWorkspace(col, target);
+      toast.success(`${col.name} copied to ${target.name}`, {
+        description: replaced > 0
+          ? `${plural(replaced, "credential")} replaced by {{VARIABLES}}. Set the values in your environment.`
+          : undefined,
+      });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   function collectionMenu(col: Collection, x: number, y: number): MenuItem[] {
+    if (!editable) return [{ label: "Share link…", onClick: () => setShareId(col.id) }];
+    const targets = workspaces.filter(w => canEdit(w) && w.id !== workspace?.id);
     return [
       { label: "Rename…", onClick: () => startRename({ kind: "collection", colId: col.id }, col.name) },
       { label: "New request", onClick: () => createRequest(col.id, null) },
       { label: "New folder", onClick: () => createFolder(col.id, null) },
       { label: "Inherited settings…", onClick: () => setInheritTarget({ colId: col.id, folderId: null }) },
       { label: "Share link…", onClick: () => setShareId(col.id) },
+      ...(targets.length === 0 ? [] : targets.length === 1 ? [{
+        label: `Copy to ${targets[0].name}`, onClick: () => void copyTo(col, targets[0]),
+      }] : [{
+        label: "Copy to workspace…",
+        onClick: () => setMenu({ x, y, items: targets.map(t => ({ label: t.name, onClick: () => void copyTo(col, t) })) }),
+      }]),
       {
         label: "Delete collection", danger: true, separated: true,
         onClick: () => confirmIn(x, y, `Delete "${col.name}" and its file`, () => {
@@ -649,7 +690,10 @@ export function CollectionsSidebar() {
     ];
   }
 
+  const READ_ONLY: MenuItem[] = [{ label: "You can only view this workspace", onClick: () => {}, disabled: true }];
+
   function folderMenu(colId: string, folder: CollectionFolder, x: number, y: number): MenuItem[] {
+    if (!editable) return READ_ONLY;
     const count = folderCount(folder);
     return [
       { label: "Rename…", onClick: () => startRename({ kind: "folder", colId, folderId: folder.id }, folder.name) },
@@ -668,6 +712,7 @@ export function CollectionsSidebar() {
   }
 
   function requestMenu(col: Collection, req: CollectionRequest, x: number, y: number): MenuItem[] {
+    if (!editable) return READ_ONLY;
     // Dos niveles: primero a que coleccion, despues a que carpeta de esa. Una
     // sola lista con todas las carpetas de todas las colecciones seria larga y
     // ambigua en cuanto haya dos carpetas con el mismo nombre.
@@ -691,43 +736,9 @@ export function CollectionsSidebar() {
     ];
   }
 
-  async function handleSelect(req: CollectionRequest, baseUrl?: string) {
-    setActiveRequest(req.id);
-
-    if ((req.kind ?? "http") === "grpc" && req.grpc) {
-      const g = req.grpc;
-      if (g.endpoint) setEndpoint(g.endpoint);
-      if (g.payload) setPayload(g.payload);
-      if (g.metadata && Object.keys(g.metadata).length > 0) {
-        setMetadata(
-          Object.entries(g.metadata).map(([key, value], i) => ({
-            id: `m-${i}`, key, value, enabled: true,
-          }))
-        );
-      }
-      // Load proto from library if we have a saved protoName/protoId
-      if (g.protoId) {
-        try {
-          const info = await grpcLoadProtoById(g.protoId);
-          setProtoId(info.id);
-          setServices(info.services);
-          if (g.service) setSelectedService(g.service);
-          if (g.method) setSelectedMethod(g.method);
-        } catch {
-          // proto not found on disk, the user will need to re-import
-        }
-      } else {
-        if (g.service) setSelectedService(g.service);
-        if (g.method) setSelectedMethod(g.method);
-      }
-      navigate("grpc");
-      return;
-    }
-
-    // Reset first so anything the collection does not carry comes back as a
-    // default rather than lingering from the previously open request.
-    resetRequest();
-    useRequestStore.setState(fromCollectionRequest(req, baseUrl));
+  function handleSelect(req: CollectionRequest, colId: string) {
+    const col = authoritative(colId);
+    if (col) void openRequest(col, findRequest(col, req.id) ?? req);
   }
 
   /** Devuelve la caja de renombrado si a este nodo le toca. */
@@ -797,24 +808,24 @@ export function CollectionsSidebar() {
             )}
           </button>
           <div className="relative flex items-center gap-0.5">
-            <button onClick={e => { e.stopPropagation(); handleDelete(col); }}
+            {editable && <button onClick={e => { e.stopPropagation(); handleDelete(col); }}
               title={confirmDeleteId === col.id ? "Click again to confirm" : "Delete collection"}
               className="flex items-center justify-center rounded opacity-0 group-hover/col:opacity-100 transition-opacity"
               style={{ width: 18, height: 18, color: confirmDeleteId === col.id ? "#EF4444" : "var(--color-fg-3)", flexShrink: 0 }}>
               <Trash2 size={11} />
-            </button>
+            </button>}
             <button onClick={e => { e.stopPropagation(); setInheritTarget({ colId: col.id, folderId: null }); setExportMenuId(null); }}
               title="Auth, headers and scripts inherited by every request"
               className="flex items-center justify-center rounded opacity-0 group-hover/col:opacity-100 transition-opacity"
               style={{ width: 18, height: 18, color: hasInherited(col) ? "var(--color-accent)" : "var(--color-fg-3)", flexShrink: 0 }}>
               <Shield size={11} />
             </button>
-            <button onClick={e => { e.stopPropagation(); startEditingDescription(col); }}
+            {editable && <button onClick={e => { e.stopPropagation(); startEditingDescription(col); }}
               title={col.description ? "Edit description" : "Add a description"}
               className="flex items-center justify-center rounded opacity-0 group-hover/col:opacity-100 transition-opacity"
               style={{ width: 18, height: 18, color: col.description ? "var(--color-accent)" : "var(--color-fg-3)", flexShrink: 0 }}>
               <FileText size={11} />
-            </button>
+            </button>}
             <button onClick={e => { e.stopPropagation(); setShareId(col.id); setExportMenuId(null); }}
               title="Share a link to a copy of this collection"
               className="flex items-center justify-center rounded opacity-0 group-hover/col:opacity-100 transition-opacity"
@@ -889,7 +900,7 @@ export function CollectionsSidebar() {
           <>
             {col.requests.map(req => (
               <RequestRow key={req.id} req={req} activeRequestId={activeRequestId} paddingLeft={28}
-                onSelect={r => handleSelect(r, col.baseUrl)}
+                onSelect={r => handleSelect(r, col.id)}
                 onContextMenu={(e, r) => {
                   e.preventDefault();
                   const real = authoritative(col.id);
@@ -899,7 +910,7 @@ export function CollectionsSidebar() {
             ))}
             {col.folders.map(folder => (
               <FolderRow key={folder.id} folder={folder} collectionId={col.id} depth={0}
-                activeRequestId={activeRequestId} onToggle={toggleFolder} onSelect={r => handleSelect(r, col.baseUrl)}
+                activeRequestId={activeRequestId} onToggle={toggleFolder} onSelect={r => handleSelect(r, col.id)}
                 onSettings={(colId, folderId) => setInheritTarget({ colId, folderId })}
                 onFolderMenu={(e, f) => {
                   e.preventDefault();
@@ -928,12 +939,12 @@ export function CollectionsSidebar() {
         <span className="flex-1 text-[12px] font-medium" style={{ color: "var(--color-fg-2)" }}>Collections</span>
         {roots.length > 0 && (
           <>
-            <button onClick={() => reloadAll(roots)} disabled={loading} title="Reload"
+            <button onClick={() => void (workspace ? syncWorkspace(workspace.id) : reloadAll(roots))} disabled={loading} title="Reload"
               className="flex items-center justify-center rounded transition-colors disabled:opacity-40"
               style={{ width: 24, height: 24, color: "var(--color-fg-3)" }}>
               <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
             </button>
-            <button
+            {!workspace && <button
               onClick={handleClearAll}
               title={confirmClearAll
                 ? `Click again to delete the root .yaml files in ${roots.length} folder${roots.length > 1 ? "s" : ""}`
@@ -941,8 +952,8 @@ export function CollectionsSidebar() {
               className="flex items-center justify-center rounded transition-colors"
               style={{ width: 24, height: 24, background: "var(--color-card)", color: confirmClearAll ? "#EF4444" : "var(--color-fg-3)" }}>
               <X size={13} />
-            </button>
-            <button
+            </button>}
+            {editable && <button
               onClick={e => {
                 if (roots.length === 1) { void createCollection(roots[0]); return; }
                 // Con varias carpetas hay que decir en cual.
@@ -959,8 +970,8 @@ export function CollectionsSidebar() {
               className="flex items-center justify-center rounded transition-colors"
               style={{ width: 24, height: 24, background: "var(--color-card)", color: "var(--color-fg-3)" }}>
               <Plus size={14} />
-            </button>
-            <button
+            </button>}
+            {!workspace && <button
               onClick={() => setAddingRoot(v => !v)}
               title="Add another collections folder"
               className="flex items-center justify-center rounded transition-colors"
@@ -969,10 +980,10 @@ export function CollectionsSidebar() {
                 color: addingRoot ? "var(--color-accent)" : "var(--color-fg-3)",
               }}>
               <FolderOpen size={13} />
-            </button>
+            </button>}
           </>
         )}
-        <button
+        {!workspace && <button
           onClick={() => setGithubOpen(true)}
           title="GitHub Sync"
           className="flex items-center justify-center rounded transition-colors"
@@ -980,7 +991,7 @@ export function CollectionsSidebar() {
           onMouseEnter={e => (e.currentTarget.style.color = "var(--color-accent)")}
           onMouseLeave={e => (e.currentTarget.style.color = "var(--color-fg-3)")}>
           <GitBranch size={13} />
-        </button>
+        </button>}
         <button
           onClick={() => setRunnerOpen(true)}
           title="Run collection"
@@ -990,7 +1001,7 @@ export function CollectionsSidebar() {
           onMouseLeave={e => (e.currentTarget.style.color = "var(--color-fg-3)")}>
           <Play size={13} />
         </button>
-        <button
+        {editable && <button
           onClick={() => setImportOpen(true)}
           title="Import collection"
           className="flex items-center justify-center rounded transition-colors"
@@ -998,7 +1009,7 @@ export function CollectionsSidebar() {
           onMouseEnter={e => (e.currentTarget.style.color = "var(--color-accent)")}
           onMouseLeave={e => (e.currentTarget.style.color = "var(--color-fg-3)")}>
           <Upload size={13} />
-        </button>
+        </button>}
 
       </div>
 
@@ -1036,7 +1047,7 @@ export function CollectionsSidebar() {
       })()}
 
       {/* Carpetas abiertas. Quitar una no borra nada del disco. */}
-      {roots.length > 0 && (addingRoot || roots.length > 1) && (
+      {!workspace && roots.length > 0 && (addingRoot || roots.length > 1) && (
         <div className="flex flex-col shrink-0 px-2 py-1.5 gap-1"
           style={{ borderBottom: "1px solid var(--color-border)" }}>
           {roots.map(root => (
@@ -1099,7 +1110,7 @@ export function CollectionsSidebar() {
           </div>
 
           {/* Error */}
-          {failedRoots.map(root => (
+          {!workspace && failedRoots.map(root => (
             <div key={root} className="mx-3 mt-3 rounded p-2 text-[11px] flex flex-col gap-1.5"
               style={{ background: "#EF444415", border: "1px solid #EF444430", color: "#EF4444" }}>
               <span className="break-all">Folder not found: {root}</span>
@@ -1123,7 +1134,10 @@ export function CollectionsSidebar() {
             {filtered.length === 0 && !loading && (roots.length === 0 || failedRoots.length < roots.length) && (
               <div className="flex flex-col items-center justify-center gap-2 py-8 px-4">
                 <p className="text-[11px] text-center" style={{ color: "var(--color-fg-4)" }}>
-                  {search ? "No matches found" : "No .yaml files in this folder"}
+                  {search ? "No matches found"
+                    : !workspace ? "No .yaml files in this folder"
+                    : editable ? "Nothing shared yet. Create a collection with +, or go to Personal, right-click one and choose Copy to workspace"
+                    : "Nothing shared yet"}
                 </p>
               </div>
             )}
@@ -1159,6 +1173,7 @@ export function CollectionsSidebar() {
           </div>
         </>
       )}
+      {workspace && <WorkspaceStatus ws={workspace} />}
     </aside>
   );
 }

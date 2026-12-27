@@ -118,6 +118,16 @@ export function renameRequest(
   };
 }
 
+/** Sustituye una request sin moverla de sitio. */
+export function replaceRequest(collection: Collection, request: CollectionRequest): Collection {
+  const swap = (r: CollectionRequest) => (r.id === request.id ? request : r);
+  return {
+    ...collection,
+    requests: collection.requests.map(swap),
+    folders: mapFolders(collection.folders, (f) => ({ ...f, requests: f.requests.map(swap) })),
+  };
+}
+
 /** `parentFolderId` null = a la raiz de la coleccion. */
 export function addFolder(
   collection: Collection,
