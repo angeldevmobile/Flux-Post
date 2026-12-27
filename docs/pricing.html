@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pricing · Flux</title>
+    <meta name="description" content="Flux is free. Team workspaces have one price for the whole team: $19 or $49 per month." />
+    <link rel="icon" type="image/x-icon" href="favicon.ico" />
+    <link rel="icon" type="image/png" sizes="128x128" href="icon-128.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+
+  <body>
+    <nav>
+      <div class="nav-left">
+        <a href="index.html" class="nav-logo">Flux</a>
+      </div>
+      <div class="nav-links">
+        <a href="index.html#features">Features</a>
+        <a href="pricing.html">Pricing</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/angeldevmobile/Flux-Post" target="_blank" rel="noopener">GitHub</a>
+      </div>
+      <a href="https://github.com/angeldevmobile/Flux-Post/releases/latest" target="_blank" rel="noopener" class="btn btn-primary">Download</a>
+    </nav>
+
+    <main class="pricing">
+      <h1>One price for the whole team</h1>
+      <p class="pricing-lead">The Flux app is free for everyone. You only pay for a team workspace with more than 3 members, and never per person.</p>
+      <p class="pricing-soon">Paid plans are not open yet. Team workspaces will start with a free beta.</p>
+
+      <div class="plans">
+        <section class="plan">
+          <h2>Free</h2>
+          <div class="plan-price">$0</div>
+          <p class="plan-note">For trying it with a couple of people</p>
+          <ul>
+            <li>Up to 3 members</li>
+            <li>1 workspace</li>
+            <li>10 MB of shared collections</li>
+            <li>Roles and invite links</li>
+            <li>Works offline, warns about conflicts</li>
+          </ul>
+          <a class="btn btn-secondary" href="https://github.com/angeldevmobile/Flux-Post/releases/latest" target="_blank" rel="noopener">Download Flux</a>
+        </section>
+        <section class="plan plan-main">
+          <h2>Team</h2>
+          <div class="plan-price">$19</div>
+          <p class="plan-note">per month for the whole workspace</p>
+          <ul>
+            <li>Up to 10 members</li>
+            <li>100 MB of shared collections</li>
+            <li>Roles and invite links</li>
+            <li>Works offline, warns about conflicts</li>
+          </ul>
+          <p class="plan-how">In the app: Settings → Plan &amp; billing</p>
+        </section>
+        <section class="plan">
+          <h2>Business</h2>
+          <div class="plan-price">$49</div>
+          <p class="plan-note">per month for the whole workspace</p>
+          <ul>
+            <li>Up to 25 members</li>
+            <li>250 MB of shared collections</li>
+            <li>Roles and invite links</li>
+            <li>Works offline, warns about conflicts</li>
+          </ul>
+          <p class="plan-how">In the app: Settings → Plan &amp; billing</p>
+        </section>
+      </div>
+      <p class="pricing-tax">Prices in US dollars. Tax may be added at checkout, depending on your country. Cancel whenever you want.</p>
+
+      <div class="pricing-faq">
+        <h2>Questions</h2>
+        <h3>Is the app still free?</h3>
+        <p>Yes. Requests, gRPC, WebSockets, load tests, mock servers, the CLI, import and export, and personal sync are free, with or without a team. Plans are only for team workspaces.</p>
+        <h3>Do I pay for each person?</h3>
+        <p>No. The price is for the whole workspace, up to its number of members. The owner, editors and viewers all count as members.</p>
+        <h3>What if I cancel?</h3>
+        <p>The plan works until the end of the month you paid for, and then the workspace goes back to Free. Nobody is removed and nothing is deleted. With more members than Free allows, it becomes read-only until it fits.</p>
+        <h3>Can I get my money back?</h3>
+        <p>Yes, within 14 days of any payment. See the <a href="refunds.html">refund policy</a>.</p>
+        <h3>Who charges me?</h3>
+        <p>Paddle, our payment provider. It accepts cards and other methods, adds any tax that applies in your country and sends you the invoice.</p>
+        <h3>Are our secrets shared?</h3>
+        <p>Environments never are: each person keeps their own values. Flux warns you if a shared collection has a credential written in it.</p>
+        <h3>What if we are more than 25?</h3>
+        <p>Write to <mark class="todo">[SUPPORT EMAIL]</mark> and tell us how many you are.</p>
+      </div>
+    </main>
+
+    <footer>
+      <div class="footer-left">
+        <strong>Flux</strong>
+        <span>The app is open source under the MIT License.</span>
+      </div>
+      <div class="footer-links">
+        <a href="pricing.html">Pricing</a>
+        <a href="terms.html">Terms</a>
+        <a href="privacy.html">Privacy</a>
+        <a href="refunds.html">Refunds</a>
+        <a href="docs.html">Docs</a>
+      </div>
+    </footer>
+  </body>
+
+</html>

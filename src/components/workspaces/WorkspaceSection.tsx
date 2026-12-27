@@ -3,13 +3,14 @@ import { Link2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { Card, SettingRow } from "@/components/settings/parts";
 import { workspaceApi, type Invite, type InviteRole, type Member, type Workspace } from "@/lib/workspaceApi";
+import { planOf } from "@/lib/plans";
 import { refreshWorkspaces } from "@/lib/workspaceSync";
+import { useNavStore } from "@/stores/nav";
 import { useActiveWorkspace, useWorkspacesStore } from "@/stores/workspaces";
 import { InviteDialog } from "./InviteDialog";
 import { NewWorkspaceDialog } from "./NewWorkspaceDialog";
 import { Button, Dialog, TextInput, message, plural } from "./ui";
 
-const PLAN_NAME = { free: "Free", team: "Team", business: "Business" } as const;
 const COLORS = ["#A855F7", "#2563EB", "#15803D", "#C2410C", "#BE185D", "#0E7490"];
 
 type Pending =
@@ -82,7 +83,7 @@ function Details({ ws }: { ws: Workspace }) {
   }
 
   const free = Math.max(0, ws.memberLimit - ws.members);
-  const plan = PLAN_NAME[ws.plan];
+  const plan = planOf(ws.plan).name;
 
   return (
     <div className="flex flex-col gap-6">
@@ -101,6 +102,7 @@ function Details({ ws }: { ws: Workspace }) {
                 background: free === 0 ? "#D97706" : "var(--color-accent)",
               }} />
             </div>
+            {owner && <Button onClick={() => useNavStore.getState().openWorkspaceSettings("billing")}>See plans</Button>}
             {owner && <Button kind="primary" onClick={() => setInviting(true)}><UserPlus size={12} />Invite people</Button>}
           </div>
         </SettingRow>

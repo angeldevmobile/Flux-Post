@@ -224,7 +224,7 @@ export function SignUp({ onSignUp, onGoLogin }: SignUpProps) {
           <button
             onClick={async () => {
               const { openUrl } = await import("@tauri-apps/plugin-opener");
-              await openUrl("https://fluxapi.dev/docs.html#terms");
+              await openUrl("https://fluxapi.dev/terms.html");
             }}
             className="text-[11px] text-[#3F3F46] hover:text-[#71717A]">
             Terms of Service
@@ -232,7 +232,7 @@ export function SignUp({ onSignUp, onGoLogin }: SignUpProps) {
           <button
             onClick={async () => {
               const { openUrl } = await import("@tauri-apps/plugin-opener");
-              await openUrl("https://fluxapi.dev/docs.html#settings-privacy");
+              await openUrl("https://fluxapi.dev/privacy.html");
             }}
             className="text-[11px] text-[#3F3F46] hover:text-[#71717A]">
             Privacy Policy

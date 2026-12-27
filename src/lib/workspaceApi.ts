@@ -33,6 +33,9 @@ export interface InvitePreview {
   invitedBy: string | null; members: number; collections: number;
 }
 
+/** Fechas del plan de pago. El plan en si va en `Workspace`. */
+export interface Billing { nextPaymentAt: number | null; endsAt: number | null }
+
 export interface RemoteCollection {
   id: string;
   version: number;
@@ -105,6 +108,20 @@ export const workspaceApi = {
     send<null>("PATCH", `${ws(id)}/members/${encodeURIComponent(userId)}`, { role }),
   removeMember: (id: string, userId: string) =>
     send<null>("DELETE", `${ws(id)}/members/${encodeURIComponent(userId)}`),
+
+  /** `null` mientras el servidor no tenga los cobros abiertos. */
+  billing: async (id: string): Promise<Billing | null> => {
+    try {
+      return await get<Billing>(`${ws(id)}/billing`);
+    } catch (e) {
+      if (e instanceof WorkspaceError && e.status === 404) return null;
+      throw e;
+    }
+  },
+  /** Con `url` hay que pagar en el navegador; sin ella, el cambio ya esta hecho. */
+  changePlan: (id: string, plan: Plan) => send<{ url: string | null }>("POST", `${ws(id)}/billing/plan`, { plan }),
+  /** Pagina de Paddle, de un solo uso, para cambiar la tarjeta o cancelar. */
+  billingPage: (id: string, action: "payment" | "cancel") => send<{ url: string }>("POST", `${ws(id)}/billing/portal`, { action }),
 
   invites: async (id: string) => (await get<{ invites: Invite[] }>(`${ws(id)}/invites`)).invites,
   invite: (id: string, role: InviteRole) => send<NewInvite>("POST", `${ws(id)}/invites`, { role }),

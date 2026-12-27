@@ -4093,6 +4093,8 @@ flux run ./my-api --bail</code></pre>
           <p class="page-lead">Flux is local first: everything works offline and lives on your machine. Signing in adds
             optional cloud sync, stored in Flux's Supabase project under your account, where no other user can read it. This page explains what is stored, where, and how to delete
             it.</p>
+          <p>This is the technical detail. The <a href="privacy.html">Privacy Policy</a> is the short version, and also
+            covers team workspaces and payments.</p>
 
           <h2>What Flux stores</h2>
           <table>
@@ -4259,72 +4261,14 @@ flux run ./my-api --bail</code></pre>
         <section class="doc-section" id="sec-terms">
           <div class="page-eyebrow">Settings</div>
           <h1 class="page-title">Terms of Service</h1>
-          <p class="page-lead">Flux is free and open source under the MIT licence. These terms cover the parts that are
-            not simply the software on your machine: the optional account, cloud sync and the AI features.</p>
-          <p><strong>Last updated:</strong> 27 December 2026</p>
-
-          <h2>The software</h2>
-          <p>Flux is released under the <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/LICENSE"
-              target="_blank" rel="noopener">MIT licence</a>. You can use it for anything, including commercially,
-            modify
-            it and redistribute it. That licence governs the software itself, and where it and this page disagree about
-            the software, the licence wins.</p>
-          <p>As the licence says, Flux is provided <strong>as is, without warranty of any kind</strong>. You are
-            responsible for the requests you send with it and for having permission to send them.</p>
-
-          <h2>Accounts</h2>
-          <p>An account is optional: Flux runs without one. If you create one, with an e-mail address or through
-            GitHub, you agree to give accurate details and to keep your credentials to yourself. You are responsible
-            for what happens under your account.</p>
-          <p>You can delete your account at any time from <strong>Settings &rarr; Data &amp; Privacy</strong>. Deleting
-            it removes what is stored on the server; whatever is already on your machine stays there.</p>
-          <p>An account may be suspended if it is used to attack the service or to do something illegal. Where it is reasonable to do so, you will be told why first.</p>
-
-          <h2>Cloud sync</h2>
-          <p>Sync is opt-in. When it is on, your collections, environments, request history and app settings are stored
-            on the server so that other machines signed into the same account can read them. What is stored, and how to
-            delete it, is set out in <a href="#" onclick="show('settings-privacy');return false;">Data &amp;
-              Privacy</a>.</p>
-          <p>Keep your own backups of anything you cannot afford to lose. Collections are plain YAML files on your
-            machine, so a copy or a Git repository is enough. There is no promise that the service will be available at
-            any particular time, and synced data cannot be guaranteed against loss.</p>
-          <p>Do not put credentials in a collection file. Flux is built so that secrets live in environment variables
-            and collections reference them as <code>&#123;&#123;VAR&#125;&#125;</code>, and it warns you before saving
-            one in plain text.</p>
-
-          <h2>The AI features</h2>
-          <p>Flux can use Claude, from Anthropic, with your own API key. Requests go from your machine straight to
-            Anthropic. The key never leaves your device except to authenticate with Anthropic, and never reaches the
-            Flux servers. Your relationship for that use is with Anthropic, under their terms, and they bill it to your
-            account.</p>
-          <p>What you send reaches Anthropic and is subject to their terms and their policies.
-            Do not send anything through the AI features that you are not allowed to share with a third party.</p>
-
-          <h2>Acceptable use</h2>
-          <p>Do not use Flux or its services to break the law, to attack systems you have no permission to test, or to
-            put someone else's personal data through the AI features without a basis for doing so. Load testing can
-            generate a lot of traffic: only point it at something you are authorised to load test.</p>
-
-          <h2>Liability</h2>
-          <p>To the extent the law allows, Flux and its author are not liable for loss of data, loss of profit, or any
-            indirect or consequential damage arising from use of the software or the services. Nothing here removes
-            rights that cannot be removed by agreement, including any consumer rights you have where you live.</p>
-
-          <h2>Changes</h2>
-          <p>These terms can change as Flux changes. Material changes are noted in the
-            <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/CHANGELOG.md" target="_blank"
-              rel="noopener">changelog</a>, and the date above is updated. Continuing to use the account services after
-            a
-            change means you accept the new terms; if you do not, you can stop using them and keep using Flux locally,
-            or delete your account.
-          </p>
-
-          <h2>Contact</h2>
-          <p>Questions about these terms, or about an account, go to
-            <a href="https://github.com/angeldevmobile/Flux-Post/issues" target="_blank" rel="noopener">GitHub
-              issues</a> for anything public, or to the address in <strong>Settings &rarr; Data &amp; Privacy</strong>
-            for anything about your own data.
-          </p>
+          <p class="page-lead">The Flux app is free and open source under the
+            <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/LICENSE" target="_blank" rel="noopener">MIT
+              licence</a>. Accounts, cloud sync, team workspaces and paid plans have their own terms.</p>
+          <ul>
+            <li><a href="terms.html">Terms of Service</a></li>
+            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="refunds.html">Refund Policy</a></li>
+          </ul>
         </section>
 
 

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { inviteUrl, workspaceApi, type InviteRole, type NewInvite, type Workspace } from "@/lib/workspaceApi";
+import { PLANS, planOf } from "@/lib/plans";
+import { useNavStore } from "@/stores/nav";
 import { Button, Dialog, TextInput, message, plural } from "./ui";
 
 const ROLES: { role: InviteRole; label: string; hint: string }[] = [
@@ -36,10 +38,24 @@ export function InviteDialog({ ws, onClose }: { ws: Workspace; onClose: () => vo
   }
 
   if (free <= 0) {
+    const next = PLANS.find(p => p.members > ws.members);
     return (
-      <Dialog title="This workspace is full" onClose={onClose}
-        description={`${ws.name} has ${ws.members} of ${ws.memberLimit} members. Larger plans are not open yet: remove someone to invite another person.`}>
-        <div className="flex justify-end"><Button onClick={onClose}>Close</Button></div>
+      <Dialog title={`The ${planOf(ws.plan).name} plan is full`} onClose={onClose}
+        description={`${ws.name} has ${ws.members} of ${ws.memberLimit} members. To invite someone else, ${next ? "move it to a larger plan or remove someone" : "remove someone first"}.`}>
+        {next && (
+          <div className="flex items-center justify-between px-3.5 py-3 rounded-md"
+            style={{ background: "var(--color-accent-10)", border: "1px solid var(--color-accent)" }}>
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[13px]" style={{ color: "var(--color-fg)" }}>{next.name}, up to {next.members} members</span>
+              <span className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>One price for the whole workspace</span>
+            </span>
+            <span className="text-[14px] font-semibold" style={{ color: "var(--color-fg)" }}>${next.price}/month</span>
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>{next ? "Not now" : "Close"}</Button>
+          {next && <Button kind="primary" onClick={() => { onClose(); useNavStore.getState().openWorkspaceSettings("billing"); }}>See plans</Button>}
+        </div>
       </Dialog>
     );
   }

@@ -3,12 +3,13 @@ import { GH_TOKEN_KEY, GH_USER_KEY } from "@/lib/githubKeys";
 import {
   Settings2, Sparkles, Palette, Keyboard, Network, Shield, Info,
   EyeOff, Eye, Download, History, LogOut, Trash2, TriangleAlert,
-  ExternalLink, Check, ClipboardPaste, X, FileUp, Play, Cookie, Terminal, GitBranch, Users,
+  ExternalLink, Check, ClipboardPaste, X, FileUp, Play, Cookie, Terminal, GitBranch, Users, CreditCard,
 } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useSettingsStore } from "@/stores/settings";
 import { Dropdown } from "@/components/Dropdown";
 import { Card, SettingRow } from "@/components/settings/parts";
+import { PlanSection } from "@/components/workspaces/PlanSection";
 import { WorkspaceSection } from "@/components/workspaces/WorkspaceSection";
 import { WORKSPACES_ENABLED } from "@/lib/workspaceApi";
 import { clearHistory, getHistory, pruneHistory, exportDataAsJson, getAllCookies, deleteCookie, clearCookies, fetchAiQuota, type CookieEntry, type AiQuota } from "@/lib/tauri";
@@ -19,7 +20,7 @@ import { toast } from "sonner";
 import { useUserStore } from "@/stores/user";
 import { clearRemoteHistory, pruneRemoteHistory } from "@/lib/sync";
 
-type Section = "general" | "ai" | "appearance" | "keyboard" | "proxy" | "cookies" | "privacy" | "cli" | "github" | "workspace" | "about";
+type Section = "general" | "ai" | "appearance" | "keyboard" | "proxy" | "cookies" | "privacy" | "cli" | "github" | "workspace" | "billing" | "about";
 
 const SECTIONS: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "general",    label: "General",        icon: Settings2 },
@@ -31,7 +32,10 @@ const SECTIONS: { id: Section; label: string; icon: React.ElementType }[] = [
   { id: "privacy",    label: "Data & Privacy",  icon: Shield    },
   { id: "cli",        label: "CLI Tools",        icon: Terminal  },
   { id: "github",     label: "GitHub",           icon: GitBranch },
-  ...(WORKSPACES_ENABLED ? [{ id: "workspace" as const, label: "Workspace", icon: Users }] : []),
+  ...(WORKSPACES_ENABLED ? [
+    { id: "workspace" as const, label: "Workspace", icon: Users },
+    { id: "billing" as const, label: "Plan & billing", icon: CreditCard },
+  ] : []),
   { id: "about",      label: "About",            icon: Info      },
 ];
 
@@ -1306,7 +1310,7 @@ export function SettingsRoute() {
   // Tambien con los ajustes ya abiertos: el menu de arriba esta siempre a mano.
   useEffect(() => {
     if (!openWorkspace) return;
-    setSection("workspace");
+    setSection(openWorkspace);
     useNavStore.getState().clearWorkspaceSettings();
   }, [openWorkspace]);
 
@@ -1356,6 +1360,7 @@ export function SettingsRoute() {
           {section === "cli"        && <CliSection />}
           {section === "github"     && <GitHubSection />}
           {section === "workspace"  && <WorkspaceSection />}
+          {section === "billing"    && <PlanSection />}
           {section === "about"      && <AboutSection />}
         </div>
       </div>

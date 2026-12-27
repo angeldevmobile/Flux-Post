@@ -13,9 +13,9 @@ interface NavStore {
   pendingInvite: string | null;
   openInvite: (token: string) => void;
   clearInvite: () => void;
-  /** Abre Settings en Workspace. */
-  pendingWorkspaceSettings: boolean;
-  openWorkspaceSettings: () => void;
+  /** Abre Settings en Workspace o en Plan & billing. */
+  pendingWorkspaceSettings: "workspace" | "billing" | null;
+  openWorkspaceSettings: (section?: "workspace" | "billing") => void;
   clearWorkspaceSettings: () => void;
   /**
    * Un link compartido que llego por `flux://share/…` y espera a que la barra
@@ -40,9 +40,9 @@ export const useNavStore = create<NavStore>((set) => ({
   pendingInvite: typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(INVITE_KEY),
   openInvite: (token) => { sessionStorage.setItem(INVITE_KEY, token); set({ pendingInvite: token }); },
   clearInvite: () => { sessionStorage.removeItem(INVITE_KEY); set({ pendingInvite: null }); },
-  pendingWorkspaceSettings: false,
-  openWorkspaceSettings: () => set({ pendingWorkspaceSettings: true, pendingRoute: "settings" }),
-  clearWorkspaceSettings: () => set({ pendingWorkspaceSettings: false }),
+  pendingWorkspaceSettings: null,
+  openWorkspaceSettings: (section = "workspace") => set({ pendingWorkspaceSettings: section, pendingRoute: "settings" }),
+  clearWorkspaceSettings: () => set({ pendingWorkspaceSettings: null }),
   pendingShareId: null,
   openShare: (id) => set({ pendingShareId: id, pendingRoute: "collections" }),
   clearShare: () => set({ pendingShareId: null }),
