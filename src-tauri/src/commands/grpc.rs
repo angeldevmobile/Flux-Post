@@ -272,16 +272,30 @@ async fn build_channel(endpoint: &str, use_tls: bool) -> Result<Channel, String>
 
 //    Commands                                                                   
 
+/// Compila en una carpeta propia y la borra al terminar. Con un nombre fijo en
+/// el temporal, otro programa podia cambiar el fichero entre medias, dos
+/// importaciones a la vez se pisaban y la definicion se quedaba en el disco.
+fn compile_proto(content: &str) -> Result<prost_types::FileDescriptorSet, String> {
+    let dir = std::env::temp_dir().join(format!("flux_grpc_{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).map_err(|e| e.to_string())?;
+    let result = std::fs::write(dir.join("input.proto"), content)
+        .map_err(|e| e.to_string())
+        .and_then(|_| protox::compile(["input.proto"], [&dir]).map_err(|e| e.to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+    result
+}
+
+/// El id puede venir del `protoId` de una coleccion ajena.
+fn proto_bin(dir: &Path, id: &str) -> Result<PathBuf, String> {
+    Ok(dir.join(format!("{}.bin", super::paths::safe_name(id)?)))
+}
+
 #[tauri::command]
 pub async fn grpc_import_proto(
     proto_content: String,
     state: State<'_, GrpcProtos>,
 ) -> Result<ProtoInfo, String> {
-    let tmp = std::env::temp_dir().join("flux_grpc_input.proto");
-    std::fs::write(&tmp, &proto_content).map_err(|e| e.to_string())?;
-
-    let fds = protox::compile(["flux_grpc_input.proto"], [std::env::temp_dir()])
-        .map_err(|e| e.to_string())?;
+    let fds = compile_proto(&proto_content)?;
 
     let fds_bytes = prost::Message::encode_to_vec(&fds);
     let pool = DescriptorPool::from_file_descriptor_set(fds).map_err(|e| e.to_string())?;
@@ -1203,7 +1217,7 @@ pub async fn grpc_save_proto(
 #[tauri::command]
 pub async fn grpc_delete_proto(id: String, app: AppHandle) -> Result<(), String> {
     let dir = protos_dir(&app)?;
-    let bin = dir.join(format!("{}.bin", id));
+    let bin = proto_bin(&dir, &id)?;
     if bin.exists() {
         std::fs::remove_file(&bin).map_err(|e| e.to_string())?;
     }
@@ -1229,7 +1243,7 @@ pub async fn grpc_load_proto_by_id(
     state: State<'_, GrpcProtos>,
 ) -> Result<ProtoInfo, String> {
     let dir = protos_dir(&app)?;
-    let bytes = std::fs::read(dir.join(format!("{}.bin", id)))
+    let bytes = std::fs::read(proto_bin(&dir, &id)?)
         .map_err(|e| format!("Proto not found on disk: {}", e))?;
 
     let fds = prost_types::FileDescriptorSet::decode(Bytes::from(bytes.clone()))
@@ -1240,4 +1254,31 @@ pub async fn grpc_load_proto_by_id(
     state.0.lock().unwrap().insert(id.clone(), (pool, bytes));
 
     Ok(ProtoInfo { id, services })
+}
+
+#[cfg(test)]
+mod proto_file_tests {
+    use super::*;
+
+    #[test]
+    fn proto_compiles_and_leaves_no_temp_files() {
+        let ours = || {
+            std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .flatten()
+                .filter(|e| e.file_name().to_string_lossy().starts_with("flux_grpc_"))
+                .count()
+        };
+        let before = ours();
+        let ok = compile_proto("syntax = \"proto3\"; message A { string b = 1; }").unwrap();
+        assert_eq!(ok.file.len(), 1);
+        assert!(compile_proto("not a proto").is_err());
+        assert_eq!(ours(), before);
+    }
+
+    #[test]
+    fn proto_id_cannot_leave_the_library() {
+        assert!(proto_bin(Path::new("protos"), "../../secret").is_err());
+        assert!(proto_bin(Path::new("protos"), "0b2f-1").is_ok());
+    }
 }

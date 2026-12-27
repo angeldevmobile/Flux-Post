@@ -13,3 +13,18 @@ const localStorageStub: Storage = {
 };
 
 globalThis.localStorage = localStorageStub;
+
+// Node no tiene el Worker del navegador. Este ejecuta el mismo runtime y pasa
+// los datos por structuredClone, como haria el de verdad; el aislamiento no se
+// puede probar aqui, solo en un navegador.
+class WorkerStub {
+  onmessage: ((e: { data: unknown }) => void) | null = null;
+  onerror: ((e: { message: string }) => void) | null = null;
+  postMessage(job: unknown) {
+    void import("@/lib/scriptRuntime").then(({ runScript }) => {
+      this.onmessage?.({ data: structuredClone(runScript(structuredClone(job) as never)) });
+    });
+  }
+  terminate() {}
+}
+globalThis.Worker = WorkerStub as unknown as typeof Worker;

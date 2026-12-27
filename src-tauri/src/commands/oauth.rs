@@ -2,9 +2,12 @@ use base64::Engine as _;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::time::Duration;
 use tauri::Emitter;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex;
+use tokio::task::{JoinHandle, JoinSet};
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -27,42 +30,158 @@ fn s256_challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hasher.finalize())
 }
 
-async fn wait_for_code(listener: TcpListener) -> Result<String, String> {
-    let (mut stream, _) = listener.accept().await.map_err(|e| e.to_string())?;
-    let mut reader = BufReader::new(&mut stream);
-    let mut request_line = String::new();
-    reader
-        .read_line(&mut request_line)
+/// Lo que tarda como mucho alguien en iniciar sesion en el navegador.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Espera el codigo que trae el navegador. Las peticiones que no son la vuelta
+/// del login (favicon, conexiones que abre el navegador por adelantado, otra
+/// pagina probando puertos) se contestan y se sigue esperando.
+async fn wait_for_code(
+    listener: TcpListener,
+    state: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let wait = async {
+        // Una tarea por conexion: una que no manda nada no frena a las demas.
+        let mut open = JoinSet::new();
+        loop {
+            tokio::select! {
+                conn = listener.accept() => {
+                    let (stream, _) = conn.map_err(|e| e.to_string())?;
+                    open.spawn(handle_callback(stream, state.map(str::to_string)));
+                }
+                Some(done) = open.join_next() => {
+                    if let Ok(Some(result)) = done {
+                        return result;
+                    }
+                }
+            }
+        }
+    };
+    tokio::time::timeout(timeout, wait)
         .await
-        .map_err(|e| e.to_string())?;
+        .unwrap_or_else(|_| Err("Timed out waiting for the browser. Try again.".into()))
+}
 
+async fn handle_callback(
+    mut stream: TcpStream,
+    state: Option<String>,
+) -> Option<Result<String, String>> {
+    let mut line = String::new();
+    BufReader::new(&mut stream).take(16 * 1024).read_line(&mut line).await.ok()?;
     // "GET /callback?code=xxx&state=yyy HTTP/1.1"
-    let path = request_line
-        .split_whitespace()
-        .nth(1)
-        .ok_or("Bad HTTP request")?;
+    let result = read_callback(line.split_whitespace().nth(1)?, state.as_deref());
 
-    let query = path.split_once('?').map(|x| x.1).ok_or("No query string in callback")?;
-
-    let code = query
-        .split('&')
-        .find_map(|pair| {
-            let (k, v) = pair.split_once('=')?;
-            if k == "code" { Some(v.to_string()) } else { None }
-        })
-        .ok_or("No authorization code in callback")?;
-
-    let html = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n\
+    let (status, title, detail) = match &result {
+        Some(Ok(_)) => ("200 OK", "Authentication Successful", "You can close this tab and return to Flux."),
+        Some(Err(_)) => ("400 Bad Request", "Authentication Failed", "Return to Flux to see what happened."),
+        None => ("404 Not Found", "Nothing here", "This address is only used to finish signing in to Flux."),
+    };
+    let html = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n\
         <html><body style='font-family:sans-serif;text-align:center;padding:48px;background:#0A0A0A;color:#E4E4E7'>\
-        <h2 style='color:#A855F7'>Authentication Successful</h2>\
-        <p>You can close this tab and return to Flux.</p>\
-        <script>setTimeout(()=>window.close(),1500)</script>\
-        </body></html>";
+        <h2 style='color:#A855F7'>{title}</h2>\
+        <p>{detail}</p>\
+        </body></html>"
+    );
+    let _ = stream.write_all(html.as_bytes()).await;
+    let _ = stream.shutdown().await;
+    result
+}
 
-    stream.write_all(html).await.map_err(|e| e.to_string())?;
-    stream.flush().await.map_err(|e| e.to_string())?;
+/// `None` si la peticion no es la vuelta de este login.
+fn read_callback(target: &str, state: Option<&str>) -> Option<Result<String, String>> {
+    let url = reqwest::Url::parse("http://127.0.0.1").ok()?.join(target).ok()?;
+    let param = |name: &str| {
+        url.query_pairs().find(|(k, _)| k == name).map(|(_, v)| v.into_owned())
+    };
+    let code = param("code");
+    let error = param("error");
+    if code.is_none() && error.is_none() {
+        return None;
+    }
+    if let Some(expected) = state {
+        match param("state") {
+            Some(got) if got == expected => {}
+            Some(_) => return None,
+            None => return Some(Err("The authorization server did not return `state`.".into())),
+        }
+    }
+    if let Some(error) = error {
+        let detail = param("error_description").unwrap_or_default();
+        return Some(Err(format!("{error}: {detail}").trim_end_matches(": ").to_string()));
+    }
+    code.map(Ok)
+}
 
-    Ok(code)
+/// La URL la escribe la coleccion, que puede ser ajena: solo se abre en el
+/// navegador si es una pagina web, no un programa ni un fichero local.
+fn build_auth_url(
+    auth_url: &str,
+    client_id: &str,
+    redirect_uri: &str,
+    challenge: &str,
+    state: &str,
+    scopes: &str,
+) -> Result<String, String> {
+    let mut url = reqwest::Url::parse(auth_url.trim()).map_err(|e| format!("Invalid Auth URL: {e}"))?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return Err("The Auth URL must start with http:// or https://".into());
+    }
+    let mut query = match url.query() {
+        Some(q) if !q.is_empty() => format!("{q}&"),
+        _ => String::new(),
+    };
+    query.push_str(&format!(
+        "response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256&state={}",
+        urlencoding::encode(client_id),
+        urlencoding::encode(redirect_uri),
+        urlencoding::encode(challenge),
+        urlencoding::encode(state),
+    ));
+    if !scopes.trim().is_empty() {
+        query.push_str(&format!("&scope={}", urlencoding::encode(scopes)));
+    }
+    url.set_query(Some(&query));
+    url.set_fragment(None);
+    Ok(url.into())
+}
+
+/// El login en curso de cada tipo. Empezar otro corta el anterior, que si no
+/// seguiria ocupando el puerto y avisaria de su error encima del nuevo.
+type Pending = Mutex<Option<JoinHandle<()>>>;
+static REQUEST_LOGIN: Pending = Mutex::const_new(None);
+static ACCOUNT_LOGIN: Pending = Mutex::const_new(None);
+
+async fn cancel_previous(slot: &mut Option<JoinHandle<()>>) {
+    if let Some(task) = slot.take() {
+        task.abort();
+        let _ = task.await;
+    }
+}
+
+fn http_client() -> Result<Client, String> {
+    Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+fn token_from_json(json: &serde_json::Value) -> Result<OAuthToken, String> {
+    if let Some(err) = json.get("error") {
+        let desc = json.get("error_description").and_then(|d| d.as_str()).unwrap_or("");
+        return Err(format!("{}: {}", err.as_str().unwrap_or("oauth_error"), desc));
+    }
+    let text = |key: &str| json[key].as_str().map(|s| s.to_string());
+    Ok(OAuthToken {
+        access_token: text("access_token")
+            .filter(|t| !t.is_empty())
+            .ok_or("The token endpoint did not return an access_token")?,
+        token_type: text("token_type").unwrap_or_else(|| "Bearer".into()),
+        expires_in: json["expires_in"].as_u64(),
+        refresh_token: text("refresh_token"),
+        scope: text("scope"),
+    })
 }
 
 async fn exchange_code(
@@ -73,7 +192,7 @@ async fn exchange_code(
     redirect_uri: &str,
     token_url: &str,
 ) -> Result<OAuthToken, String> {
-    let client = Client::new();
+    let client = http_client()?;
 
     let mut params: Vec<(&str, &str)> = vec![
         ("grant_type", "authorization_code"),
@@ -98,20 +217,7 @@ async fn exchange_code(
 
     let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
 
-    if let Some(err) = json.get("error") {
-        let desc = json.get("error_description")
-            .and_then(|d| d.as_str())
-            .unwrap_or("");
-        return Err(format!("{}: {}", err.as_str().unwrap_or("oauth_error"), desc));
-    }
-
-    Ok(OAuthToken {
-        access_token: json["access_token"].as_str().unwrap_or("").to_string(),
-        token_type: json["token_type"].as_str().unwrap_or("Bearer").to_string(),
-        expires_in: json["expires_in"].as_u64(),
-        refresh_token: json["refresh_token"].as_str().map(|s| s.to_string()),
-        scope: json["scope"].as_str().map(|s| s.to_string()),
-    })
+    token_from_json(&json)
 }
 
 /// Starts Authorization Code + PKCE flow. Opens browser, waits for callback,
@@ -137,24 +243,19 @@ pub async fn oauth_auth_code(
     let verifier = generate_code_verifier();
     let challenge = s256_challenge(&verifier);
 
-    let mut auth_uri = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256",
-        auth_url,
-        urlencoding::encode(&client_id),
-        urlencoding::encode(&redirect_uri),
-        urlencoding::encode(&challenge),
-    );
-    if !scopes.trim().is_empty() {
-        auth_uri.push_str(&format!("&scope={}", urlencoding::encode(&scopes)));
-    }
+    let state = generate_code_verifier();
+    let auth_uri = build_auth_url(&auth_url, &client_id, &redirect_uri, &challenge, &state, &scopes)?;
+
+    let mut pending = REQUEST_LOGIN.lock().await;
+    cancel_previous(&mut pending).await;
 
     app.opener()
         .open_url(&auth_uri, None::<&str>)
         .map_err(|e| e.to_string())?;
 
     let app_handle = app.clone();
-    tokio::spawn(async move {
-        match wait_for_code(listener).await {
+    *pending = Some(tokio::spawn(async move {
+        match wait_for_code(listener, Some(&state), LOGIN_TIMEOUT).await {
             Ok(code) => {
                 match exchange_code(
                     &code,
@@ -172,7 +273,7 @@ pub async fn oauth_auth_code(
             }
             Err(e) => { let _ = app_handle.emit("oauth-error", e); }
         }
-    });
+    }));
 
     Ok(port)
 }
@@ -181,16 +282,21 @@ pub async fn oauth_auth_code(
 /// Emits "supabase-oauth-code" with the code when the redirect arrives.
 #[tauri::command]
 pub async fn start_oauth_callback(app: tauri::AppHandle) -> Result<u16, String> {
+    let mut pending = ACCOUNT_LOGIN.lock().await;
+    cancel_previous(&mut pending).await;
+
     let listener = TcpListener::bind("127.0.0.1:42813")
         .await
         .map_err(|e| format!("Port 42813 in use: {}", e))?;
 
-    tokio::spawn(async move {
-        match wait_for_code(listener).await {
+    // Supabase no devuelve `state` aqui; el codigo solo sirve con el
+    // verificador PKCE que guarda el cliente.
+    *pending = Some(tokio::spawn(async move {
+        match wait_for_code(listener, None, LOGIN_TIMEOUT).await {
             Ok(code) => { let _ = app.emit("supabase-oauth-code", code); }
             Err(e)   => { let _ = app.emit("supabase-oauth-error", e); }
         }
-    });
+    }));
 
     Ok(42813)
 }
@@ -203,7 +309,7 @@ pub async fn oauth_client_credentials(
     token_url: String,
     scopes: String,
 ) -> Result<OAuthToken, String> {
-    let client = Client::new();
+    let client = http_client()?;
     let mut params: Vec<(&str, &str)> = vec![
         ("grant_type", "client_credentials"),
         ("client_id", &client_id),
@@ -222,18 +328,91 @@ pub async fn oauth_client_credentials(
 
     let json: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
 
-    if let Some(err) = json.get("error") {
-        let desc = json.get("error_description")
-            .and_then(|d| d.as_str())
-            .unwrap_or("");
-        return Err(format!("{}: {}", err.as_str().unwrap_or("oauth_error"), desc));
+    token_from_json(&json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn run(state: Option<&'static str>, requests: &[&str]) -> Result<String, String> {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Una conexion muda, como las que abre Chrome por adelantado.
+        let _idle = TcpStream::connect(addr).await.unwrap();
+        let task = tokio::spawn(wait_for_code(listener, state, Duration::from_secs(3)));
+        for target in requests {
+            let mut s = TcpStream::connect(addr).await.unwrap();
+            s.write_all(format!("GET {target} HTTP/1.1\r\n\r\n").as_bytes()).await.unwrap();
+            let _ = s.read_to_end(&mut Vec::new()).await;
+        }
+        task.await.unwrap()
     }
 
-    Ok(OAuthToken {
-        access_token: json["access_token"].as_str().unwrap_or("").to_string(),
-        token_type: json["token_type"].as_str().unwrap_or("Bearer").to_string(),
-        expires_in: json["expires_in"].as_u64(),
-        refresh_token: json["refresh_token"].as_str().map(|s| s.to_string()),
-        scope: json["scope"].as_str().map(|s| s.to_string()),
-    })
+    #[tokio::test]
+    async fn code_is_decoded() {
+        assert_eq!(run(None, &["/callback?code=4%2F0Abc"]).await, Ok("4/0Abc".into()));
+    }
+
+    #[tokio::test]
+    async fn unrelated_requests_do_not_end_the_login() {
+        assert_eq!(run(None, &["/favicon.ico", "/", "/?code=ok"]).await, Ok("ok".into()));
+    }
+
+    #[tokio::test]
+    async fn a_code_from_another_login_is_ignored() {
+        let got = run(Some("mine"), &["/callback?code=bad&state=other", "/callback?code=ok&state=mine"]).await;
+        assert_eq!(got, Ok("ok".into()));
+        assert!(run(Some("mine"), &["/callback?code=ok"]).await.unwrap_err().contains("state"));
+    }
+
+    #[tokio::test]
+    async fn a_denied_login_reports_why() {
+        let got = run(None, &["/?error=access_denied&error_description=User+said+no"]).await;
+        assert_eq!(got, Err("access_denied: User said no".into()));
+    }
+
+    #[tokio::test]
+    async fn an_abandoned_login_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let got = wait_for_code(listener, None, Duration::from_millis(50)).await;
+        assert!(got.unwrap_err().contains("Timed out"));
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_login_frees_its_port() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mut slot = Some(tokio::spawn(async move {
+            let _ = wait_for_code(listener, None, LOGIN_TIMEOUT).await;
+        }));
+        tokio::task::yield_now().await;
+        cancel_previous(&mut slot).await;
+        assert!(TcpListener::bind(addr).await.is_ok());
+    }
+
+    fn auth_url(base: &str) -> Result<String, String> {
+        build_auth_url(base, "id", "http://127.0.0.1:1/callback", "ch", "st", "read write")
+    }
+
+    #[test]
+    fn only_web_pages_are_opened() {
+        for bad in ["file:///C:/Windows/System32/calc.exe", "some-app:run", "javascript:alert(1)", "calc.exe"] {
+            assert!(auth_url(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn existing_query_is_kept() {
+        let url = auth_url("https://login.test/authorize?tenant=a#x").unwrap();
+        assert!(url.starts_with("https://login.test/authorize?tenant=a&response_type=code&"), "{url}");
+        assert!(url.ends_with("&state=st&scope=read%20write"), "{url}");
+        assert!(auth_url("https://login.test/authorize").unwrap().contains("authorize?response_type"));
+    }
+
+    #[test]
+    fn a_reply_without_token_is_an_error() {
+        assert!(token_from_json(&serde_json::json!({ "message": "hi" })).is_err());
+        assert_eq!(token_from_json(&serde_json::json!({ "access_token": "t" })).unwrap().token_type, "Bearer");
+    }
 }

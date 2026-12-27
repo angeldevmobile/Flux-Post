@@ -16,13 +16,13 @@ const response = {
 };
 
 describe("runPreRequestScript", () => {
-  it("collects what the script sets", () => {
-    const out = runPreRequestScript('pm.environment.set("A", "1");', {});
+  it("collects what the script sets", async () => {
+    const out = await runPreRequestScript('pm.environment.set("A", "1");', {});
     expect(out.envVars).toEqual({ A: "1" });
   });
 
-  it("reads a variable that already existed", () => {
-    const out = runPreRequestScript(
+  it("reads a variable that already existed", async () => {
+    const out = await runPreRequestScript(
       'pm.request.headers.upsert("X-A", pm.environment.get("A"));',
       { A: "existing" },
     );
@@ -35,8 +35,8 @@ describe("runPreRequestScript", () => {
    * escribio en las dos, asi que `pm.environment.set(...)` seguido de
    * `pm.environment.get(...)` funcionaba en CI y no en la app.
    */
-  it("lets a later get see what an earlier set wrote", () => {
-    const out = runPreRequestScript(
+  it("lets a later get see what an earlier set wrote", async () => {
+    const out = await runPreRequestScript(
       'pm.environment.set("SIG", "firmado"); pm.request.headers.upsert("X-Sig", pm.environment.get("SIG"));',
       {},
     );
@@ -44,16 +44,16 @@ describe("runPreRequestScript", () => {
     expect(out.envVars).toEqual({ SIG: "firmado" });
   });
 
-  it("lets a set override an incoming value for later reads", () => {
-    const out = runPreRequestScript(
+  it("lets a set override an incoming value for later reads", async () => {
+    const out = await runPreRequestScript(
       'pm.environment.set("A", "nuevo"); pm.request.headers.upsert("X-A", pm.environment.get("A"));',
       { A: "viejo" },
     );
     expect(out.headers["X-A"]).toBe("nuevo");
   });
 
-  it("returns an empty string for a variable nobody defined", () => {
-    const out = runPreRequestScript('pm.request.headers.upsert("X-A", pm.environment.get("NOPE"));', {});
+  it("returns an empty string for a variable nobody defined", async () => {
+    const out = await runPreRequestScript('pm.request.headers.upsert("X-A", pm.environment.get("NOPE"));', {});
     expect(out.headers).toEqual({ "X-A": "" });
   });
 
@@ -62,9 +62,9 @@ describe("runPreRequestScript", () => {
    * `flux run` en cambio la da por fallada. Es una diferencia deliberada: en la
    * UI quieres ver el error y seguir toqueteando, en CI quieres que reviente.
    */
-  it("logs a broken script to the console instead of throwing", () => {
+  it("logs a broken script to the console instead of throwing", async () => {
     useConsoleStore.setState({ entries: [] });
-    expect(() => runPreRequestScript("this is not javascript(", {})).not.toThrow();
+    await expect(runPreRequestScript("this is not javascript(", {})).resolves.toBeDefined();
     const errors = useConsoleStore.getState().entries.filter((e) => e.level === "error");
     expect(errors.length).toBe(1);
     expect(errors[0].source).toBe("pre-request");
@@ -72,8 +72,8 @@ describe("runPreRequestScript", () => {
 });
 
 describe("runPostResponseScript", () => {
-  it("reads the response body as json", () => {
-    const out = runPostResponseScript(
+  it("reads the response body as json", async () => {
+    const out = await runPostResponseScript(
       'pm.environment.set("TOKEN", pm.response.json().token);',
       response,
       {},
@@ -81,8 +81,8 @@ describe("runPostResponseScript", () => {
     expect(out.envVars).toEqual({ TOKEN: "abc" });
   });
 
-  it("lets a later get see what an earlier set wrote", () => {
-    const out = runPostResponseScript(
+  it("lets a later get see what an earlier set wrote", async () => {
+    const out = await runPostResponseScript(
       'pm.environment.set("A", "1"); pm.environment.set("B", pm.environment.get("A") + "2");',
       response,
       {},
@@ -90,8 +90,8 @@ describe("runPostResponseScript", () => {
     expect(out.envVars).toEqual({ A: "1", B: "12" });
   });
 
-  it("records passing and failing pm.test() results", () => {
-    const out = runPostResponseScript(
+  it("records passing and failing pm.test() results", async () => {
+    const out = await runPostResponseScript(
       `pm.test("ok", () => pm.expect(pm.response.status).to.equal(200));
        pm.test("nope", () => pm.expect(pm.response.status).to.equal(500));`,
       response,
@@ -103,8 +103,8 @@ describe("runPostResponseScript", () => {
     ]);
   });
 
-  it("shares the same map between pm.environment and pm.variables", () => {
-    const out = runPostResponseScript(
+  it("shares the same map between pm.environment and pm.variables", async () => {
+    const out = await runPostResponseScript(
       'pm.variables.set("A", "1"); pm.environment.set("B", pm.environment.get("A"));',
       response,
       {},
@@ -114,23 +114,23 @@ describe("runPostResponseScript", () => {
 });
 
 describe("script errors are reported, not just logged", () => {
-  it("returns the error from a broken pre-request script", () => {
-    const out = runPreRequestScript("this is not javascript(", {});
+  it("returns the error from a broken pre-request script", async () => {
+    const out = await runPreRequestScript("this is not javascript(", {});
     expect(out.error).toBeTruthy();
   });
 
-  it("returns the error from a broken post-response script", () => {
-    const out = runPostResponseScript("nope(((", response, {});
+  it("returns the error from a broken post-response script", async () => {
+    const out = await runPostResponseScript("nope(((", response, {});
     expect(out.error).toBeTruthy();
   });
 
-  it("leaves error undefined when the script runs fine", () => {
-    expect(runPreRequestScript('pm.environment.set("A", "1");', {}).error).toBeUndefined();
-    expect(runPostResponseScript('pm.environment.set("A", "1");', response, {}).error).toBeUndefined();
+  it("leaves error undefined when the script runs fine", async () => {
+    expect((await runPreRequestScript('pm.environment.set("A", "1");', {})).error).toBeUndefined();
+    expect((await runPostResponseScript('pm.environment.set("A", "1");', response, {})).error).toBeUndefined();
   });
 
-  it("keeps whatever the script managed to do before throwing", () => {
-    const out = runPreRequestScript(
+  it("keeps whatever the script managed to do before throwing", async () => {
+    const out = await runPreRequestScript(
       'pm.environment.set("A", "1"); throw new Error("boom");',
       {},
     );

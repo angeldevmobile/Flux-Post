@@ -149,7 +149,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setSslVerify: (sslVerify) => set({ sslVerify }),
       setClaudeApiKey: (claudeApiKey) => {
         localStorage.setItem("flux_claude_key", claudeApiKey);
-        // Guardar una key significa querer usarla; borrarla, volver al tier gratuito.
+        // Guardar una key significa querer usarla; borrarla, dejar de usarla.
         set({ claudeApiKey, useOwnKey: !!claudeApiKey });
       },
       setClaudeModel: (claudeModel) => set({ claudeModel }),

@@ -13,11 +13,9 @@ import { useUserStore } from "@/stores/user";
 import { methodColor, methodBg, HTTP_METHODS } from "@/lib/methods";
 import { useEnvironmentStore } from "@/stores/environment";
 import { useCollectionsStore } from "@/stores/collections";
-import { resolveAncestorsAcross } from "@/lib/inheritance";
-import { authToRequest } from "@/lib/authHeaders";
-import { appendQuery } from "@/lib/requestUrl";
 import { rootFor } from "@/lib/collectionRoots";
-import { runPreRequestScript, runPostResponseScript } from "@/lib/preRequest";
+import { runPostResponseScript } from "@/lib/preRequest";
+import { prepareActiveRequest } from "@/lib/activeRequest";
 import { useTestResultsStore } from "@/stores/testResults";
 import { useSettingsStore } from "@/stores/settings";
 import { CodeEditor } from "@/components/CodeEditor";
@@ -333,7 +331,7 @@ function AuthTab() {
         // result comes via "oauth-token" event
       } catch (e) {
         setOauthError(String(e));
-        setOauthStatus("waiting"); // stay waiting. Event listener handles success
+        setOauthStatus("error");
       }
     }
   }
@@ -693,78 +691,11 @@ export function RequestPanel() {
     if (!url) return;
     setLoading(true); setError(null); setResponse(null);
     try {
-      const req = getRequest();
-
-      // Fondo heredado de la carpeta y de la coleccion. Va debajo de lo que
-      // tenga la request: lo propio siempre pisa a lo heredado, y el script de
-      // pre-request pisa a los dos porque corre despues.
-      const { collections: cols, activeRequestId } = useCollectionsStore.getState();
-      const inherited = activeRequestId ? resolveAncestorsAcross(cols, activeRequestId) : null;
-      const inheritedAuth = authType === "none" ? authToRequest(inherited?.auth) : { headers: {}, query: {} };
-      if (inherited) {
-        req.headers = { ...inherited.headers, ...inheritedAuth.headers, ...req.headers };
-      }
-
-      // El script de la coleccion y el de la carpeta corren antes que el de la
-      // request, igual que en el collection runner y en `flux run`.
-      const joinScripts = (outer: string | undefined, own: string) =>
-        [outer, own].map(v => v?.trim()).filter(Boolean).join("\n");
-      const effectivePre = joinScripts(inherited?.scripts?.preRequest, preRequestScript);
-      const effectivePost = joinScripts(inherited?.scripts?.postResponse, postResponseScript);
-
-      if (effectivePre.trim()) {
-        const { environments, activeId, updateEnvironment } = useEnvironmentStore.getState();
-        const activeEnv = environments.find(e => e.id === activeId);
-        const envVars = activeEnv?.variables ?? {};
-        const mutations = runPreRequestScript(effectivePre, envVars);
-        // La peticion sale igual, pero sin lo que el script iba a ponerle. Un
-        // aviso en el panel de consola solo es demasiado facil de no ver.
-        if (mutations.error) {
-          toast.error("Pre-request script failed: " + mutations.error, { duration: 6000 });
-        }
-        Object.assign(req.headers, mutations.headers);
-        if (activeId && Object.keys(mutations.envVars).length > 0) {
-          updateEnvironment(activeId, { variables: { ...envVars, ...mutations.envVars } });
-        }
-      }
-
-      req.url = resolveVariable(req.url);
-      // La query heredada se añade despues de interpolar: `encodeURIComponent`
-      // sobre un `{{VAR}}` sin resolver lo dejaria como `%7B%7BVAR%7D%7D`.
-      if (Object.keys(inheritedAuth.query).length > 0) {
-        req.url = appendQuery(
-          req.url,
-          Object.fromEntries(
-            Object.entries(inheritedAuth.query).map(([k, v]) => [k, resolveVariable(v)])
-          ),
-        );
-      }
-      const resolved: typeof req = {
-        ...req,
-        headers: Object.fromEntries(
-          Object.entries(req.headers).map(([k, v]) => [k, resolveVariable(v)])
-        ),
-        body: req.body ? resolveVariable(req.body) : undefined,
-      };
-
-      // Apply AWS SigV4 (async. Must run after env resolution)
-      const authState = useRequestStore.getState();
-      if (authState.authType === "awssigv4" && authState.authAwsAccessKeyId) {
-        const { signAwsRequest } = await import("@/lib/awsSigV4");
-        const awsHeaders = await signAwsRequest(
-          resolved.method,
-          resolved.url,
-          resolved.headers,
-          resolved.body,
-          {
-            accessKeyId: authState.authAwsAccessKeyId,
-            secretAccessKey: authState.authAwsSecretAccessKey,
-            sessionToken: authState.authAwsSessionToken || undefined,
-            region: authState.authAwsRegion,
-            service: authState.authAwsService,
-          },
-        );
-        Object.assign(resolved.headers, awsHeaders);
+      const { request: resolved, postScript: effectivePost, preScriptError } = await prepareActiveRequest();
+      // La peticion sale igual, pero sin lo que el script iba a ponerle. Un
+      // aviso en el panel de consola solo es demasiado facil de no ver.
+      if (preScriptError) {
+        toast.error("Pre-request script failed: " + preScriptError, { duration: 6000 });
       }
       // Sin URL: `resolved.url` ya trae las variables interpoladas, así que
       // aquí una `?api_key={{KEY}}` es el secreto en claro. Solo la forma.
@@ -783,14 +714,15 @@ export function RequestPanel() {
         const { environments, activeId, updateEnvironment } = useEnvironmentStore.getState();
         const activeEnv = environments.find(e => e.id === activeId);
         const envVars = activeEnv?.variables ?? {};
-        const postMutations = runPostResponseScript(effectivePost, {
+        const postMutations = await runPostResponseScript(effectivePost, {
           status: resp.status,
           body: resp.body,
           headers: resp.headers,
           durationMs: resp.durationMs,
         }, envVars);
         if (activeId && Object.keys(postMutations.envVars).length > 0) {
-          updateEnvironment(activeId, { variables: { ...envVars, ...postMutations.envVars } });
+          const latest = useEnvironmentStore.getState().environments.find(e => e.id === activeId)?.variables ?? {};
+          updateEnvironment(activeId, { variables: { ...latest, ...postMutations.envVars } });
         }
         if (postMutations.error) {
           toast.error("Post-response script failed: " + postMutations.error, { duration: 6000 });

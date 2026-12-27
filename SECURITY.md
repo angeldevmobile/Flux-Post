@@ -30,13 +30,13 @@ cloud sync.
 environments and settings sync to Supabase under row level security, so each
 account only reaches its own rows.
 
-**Through the Flux AI proxy, only on the free tier.** When you have no API key of
-your own, AI requests are relayed through a small proxy that checks your quota
-and forwards the call to Anthropic. The prompt travels with them, and for
-features like debug assist that prompt contains part of the response body you
-are inspecting. The proxy stores token counts and which feature was used, never
-prompt or response content. With your own API key nothing is relayed: requests go
-from your machine straight to Anthropic.
+**Straight to Anthropic, only if you use the AI features.** They work with your own
+Claude API key, and requests go from your machine to Anthropic without passing
+through a Flux server. For features like debug assist the prompt contains part of
+the response body you are inspecting.
+
+Versions 0.2.0 to 0.3.1 also had a free tier that relayed prompts through a Flux
+proxy when you were signed in and had no key of your own. It is paused.
 
 ## What we ask of you
 

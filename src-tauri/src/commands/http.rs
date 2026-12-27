@@ -58,13 +58,10 @@ pub struct HttpResponse {
     pub sent_cookies: Vec<String>,
 }
 
-#[tauri::command]
-pub async fn send_request(
-    db: tauri::State<'_, Db>,
-    request: HttpRequest,
-) -> Result<HttpResponse, String> {
+/// Cliente con los ajustes de red de la peticion. Lo comparten Send y el load
+/// test: cuando cada uno armaba el suyo, el load test ignoraba proxy y mTLS.
+pub(super) fn build_client(request: &HttpRequest) -> Result<Client, String> {
     let ssl_verify = request.ssl_verify.unwrap_or(true);
-    let follow_redirects = request.follow_redirects.unwrap_or(true);
     let proxy_ssl_verify = request.proxy_ssl_verify.unwrap_or(true);
 
     let has_proxy = request.proxy_http.as_ref().map(|s| !s.is_empty()).unwrap_or(false)
@@ -126,10 +123,15 @@ pub async fn send_request(
         }
     }
 
-    let client = builder.build().map_err(|e| e.to_string())?;
+    builder.build().map_err(|e| e.to_string())
+}
 
-    let method = Method::from_str(&request.method).map_err(|e| e.to_string())?;
-
+/// Headers de la peticion mas las cookies guardadas para esa URL. Devuelve
+/// tambien las cookies enviadas, que la UI enseña.
+pub(super) fn build_headers(
+    db: &Db,
+    request: &HttpRequest,
+) -> Result<(HeaderMap, Vec<String>), String> {
     let mut header_map = HeaderMap::new();
     for (k, v) in &request.headers {
         let name = HeaderName::from_str(k).map_err(|e| e.to_string())?;
@@ -156,35 +158,136 @@ pub async fn send_request(
         }
     }
 
-    let mut req = client.request(method, &request.url).headers(header_map);
+    Ok((header_map, sent_cookies))
+}
 
-    if let Some(fields) = request.multipart_fields {
-        let mut form = reqwest::multipart::Form::new();
-        for field in fields.into_iter().filter(|f| f.enabled && !f.key.is_empty()) {
-            if let Some(b64) = field.file_base64 {
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(&b64)
-                    .map_err(|e| e.to_string())?;
-                let file_name = field.file_name.unwrap_or_default();
-                let mime = field.mime_type.unwrap_or_else(|| "application/octet-stream".into());
-                let part = reqwest::multipart::Part::bytes(bytes)
-                    .file_name(file_name)
-                    .mime_str(&mime)
-                    .map_err(|e| e.to_string())?;
-                form = form.part(field.key, part);
-            } else if let Some(val) = field.value {
-                form = form.text(field.key, val);
+/// Cuerpo ya decodificado, para poder mandarlo muchas veces sin repetir el
+/// base64 en cada envio.
+pub(super) enum Payload {
+    Empty,
+    Raw(bytes::Bytes),
+    Multipart(Vec<PayloadPart>),
+}
+
+pub(super) enum PayloadPart {
+    Text { key: String, value: String },
+    File { key: String, data: Vec<u8>, name: String, mime: String },
+}
+
+impl Payload {
+    pub(super) fn from_request(request: &HttpRequest) -> Result<Self, String> {
+        let decode = |b64: &str| {
+            base64::engine::general_purpose::STANDARD
+                .decode(b64)
+                .map_err(|e| e.to_string())
+        };
+
+        if let Some(fields) = &request.multipart_fields {
+            let mut parts = Vec::new();
+            for field in fields.iter().filter(|f| f.enabled && !f.key.is_empty()) {
+                if let Some(b64) = &field.file_base64 {
+                    parts.push(PayloadPart::File {
+                        key: field.key.clone(),
+                        data: decode(b64)?,
+                        name: field.file_name.clone().unwrap_or_default(),
+                        mime: field
+                            .mime_type
+                            .clone()
+                            .unwrap_or_else(|| "application/octet-stream".into()),
+                    });
+                } else if let Some(value) = &field.value {
+                    parts.push(PayloadPart::Text { key: field.key.clone(), value: value.clone() });
+                }
             }
+            return Ok(Self::Multipart(parts));
         }
-        req = req.multipart(form);
-    } else if let Some(b64) = request.body_base64 {
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(&b64)
-            .map_err(|e| e.to_string())?;
-        req = req.body(bytes);
-    } else if let Some(body) = request.body {
-        req = req.body(body);
+        if let Some(b64) = &request.body_base64 {
+            return Ok(Self::Raw(decode(b64)?.into()));
+        }
+        Ok(match &request.body {
+            Some(body) => Self::Raw(body.clone().into()),
+            None => Self::Empty,
+        })
     }
+
+    pub(super) fn apply(
+        &self,
+        req: reqwest::RequestBuilder,
+    ) -> Result<reqwest::RequestBuilder, String> {
+        Ok(match self {
+            Self::Empty => req,
+            Self::Raw(data) => req.body(data.clone()),
+            Self::Multipart(parts) => {
+                let mut form = reqwest::multipart::Form::new();
+                for part in parts {
+                    form = match part {
+                        PayloadPart::Text { key, value } => form.text(key.clone(), value.clone()),
+                        PayloadPart::File { key, data, name, mime } => form.part(
+                            key.clone(),
+                            reqwest::multipart::Part::bytes(data.clone())
+                                .file_name(name.clone())
+                                .mime_str(mime)
+                                .map_err(|e| e.to_string())?,
+                        ),
+                    };
+                }
+                req.multipart(form)
+            }
+        })
+    }
+}
+
+fn set_cookies_of(resp: &reqwest::Response) -> Vec<String> {
+    resp.headers()
+        .get_all(SET_COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Sigue las redirecciones a mano para no perder las cookies de cada salto, y
+/// las apunta con la URL que las envio: guardarlas todas a nombre de la primera
+/// dejaba que el destino de una redireccion escribiera cookies en el origen.
+async fn follow(
+    client: &reqwest::Client,
+    mut resp: reqwest::Response,
+    cookies_by_url: &mut Vec<(String, Vec<String>)>,
+) -> Result<reqwest::Response, String> {
+    let mut hops = 0u32;
+    while resp.status().is_redirection() && hops < 10 {
+        let Some(location) = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+        else {
+            break;
+        };
+        // Use the response URL to correctly resolve relative redirects
+        let next_url = resp
+            .url()
+            .join(location)
+            .map(|u| u.to_string())
+            .unwrap_or_else(|_| location.to_string());
+        cookies_by_url.push((resp.url().to_string(), set_cookies_of(&resp)));
+        resp = client.get(&next_url).send().await.map_err(|e| e.to_string())?;
+        hops += 1;
+    }
+    Ok(resp)
+}
+
+#[tauri::command]
+pub async fn send_request(
+    db: tauri::State<'_, Db>,
+    request: HttpRequest,
+) -> Result<HttpResponse, String> {
+    let follow_redirects = request.follow_redirects.unwrap_or(true);
+    let client = build_client(&request)?;
+    let method = Method::from_str(&request.method).map_err(|e| e.to_string())?;
+    let (header_map, sent_cookies) = build_headers(&db, &request)?;
+
+    let mut req = Payload::from_request(&request)?
+        .apply(client.request(method, &request.url).headers(header_map))?;
 
     if let Some(ms) = request.timeout_ms {
         req = req.timeout(std::time::Duration::from_millis(ms));
@@ -196,46 +299,18 @@ pub async fn send_request(
     // TTFB: time to first byte of the *initial* request (before any redirect hops)
     let ttfb_ms = start.elapsed().as_millis() as u64;
 
-    let mut all_set_cookies: Vec<String> = Vec::new();
-    let mut hops = 0u32;
-
-    // Manually follow redirects so we can capture Set-Cookie from each hop
-    while follow_redirects && resp.status().is_redirection() && hops < 10 {
-        for val in resp.headers().get_all(SET_COOKIE).iter() {
-            if let Ok(s) = val.to_str() {
-                all_set_cookies.push(s.to_string());
-            }
-        }
-        let location = resp
-            .headers()
-            .get(reqwest::header::LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
-        match location {
-            Some(loc) => {
-                // Use the response URL to correctly resolve relative redirects
-                let next_url = resp.url().join(&loc)
-                    .map(|u| u.to_string())
-                    .unwrap_or(loc);
-                resp = client.get(&next_url).send().await.map_err(|e| e.to_string())?;
-                hops += 1;
-            }
-            None => break,
-        }
+    // Por cada respuesta, quien la mando y sus cookies, en orden de llegada.
+    let mut cookies_by_url: Vec<(String, Vec<String>)> = Vec::new();
+    if follow_redirects {
+        resp = follow(&client, resp, &mut cookies_by_url).await?;
     }
+    cookies_by_url.push((resp.url().to_string(), set_cookies_of(&resp)));
 
     let status = resp.status();
     let status_text = status.canonical_reason().unwrap_or("Unknown").to_string();
 
-    // Collect Set-Cookie from final response + captured from redirect hops
-    let mut set_cookies: Vec<String> = resp
-        .headers()
-        .get_all(SET_COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .map(|s| s.to_string())
-        .collect();
-    set_cookies.append(&mut all_set_cookies);
+    let set_cookies: Vec<String> =
+        cookies_by_url.iter().flat_map(|(_, cookies)| cookies.clone()).collect();
 
     let mut resp_headers = HashMap::new();
     for (k, v) in resp.headers() {
@@ -248,7 +323,9 @@ pub async fn send_request(
     // Persist cookies to SQLite when cookie jar is enabled
     if request.use_cookies.unwrap_or(false) && !set_cookies.is_empty() {
         if let Ok(conn) = db.0.lock() {
-            let _ = super::cookies::save_cookies_from_headers(&conn, &request.url, &set_cookies);
+            for (url, cookies) in &cookies_by_url {
+                let _ = super::cookies::save_cookies_from_headers(&conn, url, cookies);
+            }
         }
     }
 
@@ -355,5 +432,52 @@ mod tests {
     fn human_mb_reads_as_megabytes() {
         assert_eq!(human_mb(1_048_576), "1.0 MB");
         assert_eq!(human_mb(52_428_800), "50.0 MB");
+    }
+    async fn serve_once(host: &str, response: String) -> u16 {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind((host, 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = s.read(&mut [0u8; 2048]).await;
+            let _ = s.write_all(response.as_bytes()).await;
+        });
+        port
+    }
+
+    #[tokio::test]
+    async fn redirect_cookies_belong_to_the_host_that_sent_them() {
+        use super::super::cookies::{get_cookie_header_for_url, init_cookie_table, save_cookies_from_headers};
+
+        let end = "Content-Length: 0\r\nConnection: close\r\n\r\n";
+        let target = serve_once(
+            "localhost",
+            format!("HTTP/1.1 200 OK\r\nSet-Cookie: sid=planted\r\n{end}"),
+        )
+        .await;
+        let first = serve_once(
+            "127.0.0.1",
+            format!("HTTP/1.1 302 Found\r\nSet-Cookie: own=1\r\nLocation: http://localhost:{target}/\r\n{end}"),
+        )
+        .await;
+
+        let client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .build()
+            .unwrap();
+        let resp = client.get(format!("http://127.0.0.1:{first}/")).send().await.unwrap();
+        let mut hops = Vec::new();
+        let resp = follow(&client, resp, &mut hops).await.unwrap();
+        hops.push((resp.url().to_string(), set_cookies_of(&resp)));
+
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        init_cookie_table(&conn).unwrap();
+        for (url, cookies) in &hops {
+            save_cookies_from_headers(&conn, url, cookies).unwrap();
+        }
+        let sent = |url: &str| get_cookie_header_for_url(&conn, url).unwrap();
+        assert_eq!(sent("http://127.0.0.1/"), "own=1");
+        assert_eq!(sent("http://localhost/"), "sid=planted");
     }
 }

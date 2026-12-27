@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { supabase } from "@/lib/supabase";
+import { FREE_AI_TIER } from "@/lib/freeTier";
 import { useSettingsStore } from "@/stores/settings";
 
 export type HttpMethod = "GET" | "POST" | "QUERY" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
@@ -260,11 +261,13 @@ export async function saveCollection(dir: string, collection: Collection): Promi
 
 
 // Con key guardada y el toggle activo, las funciones de IA van directas a
-// Anthropic. En cualquier otro caso, al proxy del tier gratuito con el JWT.
+// Anthropic. En cualquier otro caso, al proxy del tier gratuito con el JWT, o a
+// ningun sitio si el tier esta en pausa: Rust responde que falta la key.
 async function aiAuth(apiKey: string): Promise<{ apiKey: string; authToken: string | null }> {
   if (apiKey && useSettingsStore.getState().useOwnKey) {
     return { apiKey, authToken: null };
   }
+  if (!FREE_AI_TIER) return { apiKey: "", authToken: null };
   const { data } = await supabase.auth.getSession();
   return { apiKey: "", authToken: data.session?.access_token ?? null };
 }
@@ -406,6 +409,7 @@ export interface AiQuota {
 }
 
 export async function fetchAiQuota(): Promise<AiQuota | null> {
+  if (!FREE_AI_TIER) return null;
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) return null;
@@ -456,16 +460,6 @@ export async function clearCookies(domain?: string): Promise<void> {
 
 //   Load Test                                  
 
-export interface LoadRequest {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-  body?: string;
-  total: number;
-  concurrency: number;
-  timeoutMs?: number;
-}
-
 export interface LoadTestProgress {
   completed: number;
   errors: number;
@@ -488,10 +482,18 @@ export interface LoadTestResult {
   errorRate: number;
   durationSecs: number;
   latencies: number[];
+  /** Respuestas por codigo HTTP. Las claves llegan como texto en el JSON. */
+  statusCounts: Record<string, number>;
+  timeouts: number;
+  networkErrors: number;
 }
 
-export async function runLoadTest(request: LoadRequest): Promise<LoadTestResult> {
-  return invoke("run_load_test", { request });
+export async function runLoadTest(
+  request: HttpRequest,
+  total: number,
+  concurrency: number,
+): Promise<LoadTestResult> {
+  return invoke("run_load_test", { request, total, concurrency });
 }
 
 //   Mock Server                                 

@@ -111,7 +111,8 @@ interface RequestStore {
   setResponse: (response: HttpResponse | null) => void;
   setLoading: (loading: boolean) => void;
   setError: (error: string | null) => void;
-  getRequest: () => HttpRequest;
+  /** `override` cambia metodo o url sin tocar el panel (lo usa el load test). */
+  getRequest: (override?: { method?: HttpMethod; url?: string }) => HttpRequest;
   reset: () => void;
 }
 
@@ -200,8 +201,8 @@ export const useRequestStore = create<RequestStore>((set, get) => ({
   setLoading: (isLoading) => set({ isLoading }),
   setError: (error) => set({ error }),
 
-  getRequest: (): HttpRequest => {
-    const s = get();
+  getRequest: (override): HttpRequest => {
+    const s = { ...get(), ...override };
     const headers: Record<string, string> = {};
     for (const h of s.headers) {
       if (h.enabled && h.key) headers[h.key] = h.value;

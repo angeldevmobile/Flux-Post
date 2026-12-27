@@ -3,9 +3,8 @@ import { Mail, Lock, Eye, EyeOff, Loader2 } from "lucide-react";
 import { FluxLogoBadge } from "@/components/FluxLogo";
 import { supabase } from "@/lib/supabase";
 import { useUserStore } from "@/stores/user";
-import { saveSession, startOAuthCallback } from "@/lib/tauri";
-import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { saveSession } from "@/lib/tauri";
+import { signInWithGitHub } from "@/lib/githubLogin";
 
 function GithubIcon() {
   return (
@@ -61,36 +60,14 @@ export function Login({ onLogin, onGoSignUp, onUseLocally }: LoginProps) {
     setError(null);
     setGithubLoading(true);
     try {
-      const port = await startOAuthCallback();
-      console.log("[OAuth] Listener started on port", port);
-
-      const { data, error: err } = await supabase.auth.signInWithOAuth({
-        provider: "github",
-        options: {
-          redirectTo: `http://127.0.0.1:${port}`,
-          skipBrowserRedirect: true,
-          scopes: "user:email",
-        },
-      });
-      if (err || !data.url) { setError(err?.message ?? "Error al iniciar OAuth"); setGithubLoading(false); return; }
-
-      await openUrl(data.url);
-
-      const unlisten = await listen<string>("supabase-oauth-code", async (event) => {
-        unlisten();
-        const { data: d, error: e } = await supabase.auth.exchangeCodeForSession(event.payload);
-        if (e || !d.session) { setError(e?.message ?? "Error al obtener sesión"); setGithubLoading(false); return; }
-        await persistSession(d.session);
-        setGithubLoading(false);
-        onLogin();
-      });
-
-      await listen<string>("supabase-oauth-error", (event) => {
-        setError(event.payload);
-        setGithubLoading(false);
-      });
+      const session = await signInWithGitHub();
+      // Se pulso otra vez: el intento nuevo se encarga.
+      if (!session) return;
+      await persistSession(session);
+      setGithubLoading(false);
+      onLogin();
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
       setGithubLoading(false);
     }
   }
@@ -120,11 +97,11 @@ export function Login({ onLogin, onGoSignUp, onUseLocally }: LoginProps) {
             </div>
           )}
 
-          <button onClick={handleGitHub} disabled={githubLoading}
+          <button onClick={handleGitHub}
             className="w-full h-9 flex items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-white transition-colors hover:bg-[#27272A] disabled:opacity-50"
             style={{ background: "#1A1A1A", border: "1px solid #27272A" }}>
             {githubLoading ? <Loader2 size={14} className="animate-spin" /> : <GithubIcon />}
-            {githubLoading ? "Waiting for browser..." : "Continue with GitHub"}
+            {githubLoading ? "Waiting for browser... Click to retry" : "Continue with GitHub"}
           </button>
 
           <div className="flex items-center gap-3">
@@ -190,8 +167,7 @@ export function Login({ onLogin, onGoSignUp, onUseLocally }: LoginProps) {
           </button>
           <p className="mt-2 text-[11px] leading-relaxed text-[#52525B]">
             Everything local works: requests, collections, environments, scripts, tests,
-            the mock server, load tests and gRPC. Cloud sync and the free AI tier need an
-            account. You can sign in later from Settings.
+            the mock server, load tests and gRPC. Cloud sync needs an account. You can sign in later from Settings.
           </p>
         </div>
 

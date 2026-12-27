@@ -12,9 +12,27 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/): version
 - Import has a Link tab that accepts a share link, the `flux://` address or the bare id.
 
 ### Changed
+- Pre and post-request scripts run in an isolated worker, with no access to your Claude key, GitHub token, saved settings, native commands or network. Until now a script from an imported or shared collection ran inside the app window with access to all of it. A script that runs for more than 10 seconds is stopped instead of freezing Flux. `pm`, `console`, `crypto`, `btoa` and the rest of standard JavaScript work as before; `window`, `document` and `fetch` do not.
+- The free AI tier is paused. AI features now need your own Claude API key, in Settings → AI & Claude, and work without a Flux account. Being signed in no longer sends any prompt through the Flux proxy. If you had a key saved but switched off, AI stays off until you switch it on. "Set up AI" under a response opens that screen directly.
 - Only one Flux window runs at a time. Opening Flux again, or clicking a `flux://` link, focuses the window that is already open instead of starting a second copy against the same local database.
 
+### Security
+- A request to an address like `https://api.example.com:443@other.com/` sent the cookies saved for `api.example.com` to `other.com`. The cookie jar cut the URL by hand; it now uses the same parser that sends the request.
+- A server could save cookies for a domain that was not its own, and the target of a redirect could save them for the site that redirected. Cookies are only accepted for the server that sent them or a parent domain, never for a shared one such as `co.uk` or `github.io`.
+- Cookies marked `Secure` were sent over plain `http://`, and `Path` was ignored. Both are respected now. `Secure` still works on `http://localhost`, as in browsers.
+- A collection file name or GitHub file name containing `..` could write outside the collections folder. Those names are rejected, and only `.yaml` and `.yml` files can be written or deleted there.
+- OAuth 2.0: the Auth URL of a collection was opened without checking it, so it could point at a local file or another program. Only `http://` and `https://` are opened. The flow now also sends and checks `state`.
+- Importing a `.proto` left a copy in the system's temporary folder under a fixed name. It uses its own folder and deletes it.
+- Updated dependencies with known vulnerabilities, the bundled SQLite among them.
+
 ### Fixed
+- The load test counted every HTTP response as a success, so an endpoint answering 500 to everything reported 0% errors. 4xx and 5xx are errors now, and the report breaks results down by status code, timeouts and network errors.
+- The load test sent only the method and the URL. It now sends the active request as Send does: params, headers, auth (inherited auth and AWS SigV4 included), body, cookies, proxy, client certificate and SSL settings. If you change the URL to a different host, none of the request's data is sent there.
+- Load test latency stopped at the response headers. It now runs until the body is fully received, so numbers can be higher than in earlier versions.
+- GitHub sync could not reach GitHub: the app's own content policy, in place since 0.2.0, blocked `api.github.com` and `raw.githubusercontent.com`.
+- OAuth 2.0 with Authorization Code failed when the code had encoded characters, as Google's do, when the Auth URL already had a query string, or when the browser asked for anything else first. A login denied by the provider now says why, and one nobody finishes stops after 5 minutes instead of waiting forever.
+- Signing in with GitHub could hang if GitHub answered at once, and closing the browser left Flux waiting until it was restarted. The button can be pressed again to start over.
+- Cookies with an `Expires` date were kept forever, so logging out of a site that deletes its cookie that way had no effect.
 - Importing from Postman, OpenAPI or cURL never wrote the collection to disk. It only lived in memory, so it disappeared on the next launch unless something in it had been edited first. Imports are saved to the first collections folder now, under a new file name if one with the same name is already open.
 ---
 

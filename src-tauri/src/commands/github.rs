@@ -37,13 +37,13 @@ pub async fn github_write_yaml_file(
     name: String,
     content: String,
 ) -> Result<(), String> {
-    let path = PathBuf::from(&dir).join(&name);
+    let path = super::paths::safe_yaml(&dir, &name)?;
     fs::write(&path, content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub async fn delete_yaml_file(dir: String, name: String) -> Result<(), String> {
-    let path = PathBuf::from(&dir).join(&name);
+    let path = super::paths::safe_yaml(&dir, &name)?;
     fs::remove_file(&path).map_err(|e| e.to_string())
 }
 
@@ -54,9 +54,10 @@ pub async fn github_write_yaml_file_subdir(
     name: String,
     content: String,
 ) -> Result<(), String> {
-    let folder = PathBuf::from(&dir).join(&subdir);
+    let folder = PathBuf::from(&dir).join(super::paths::safe_name(&subdir)?);
+    let path = super::paths::safe_yaml(&folder.to_string_lossy(), &name)?;
     fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    fs::write(folder.join(&name), content).map_err(|e| e.to_string())
+    fs::write(path, content).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

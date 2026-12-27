@@ -1037,12 +1037,11 @@ pub fn create_collections_dir(dir: String) -> Result<(), String> {
 pub fn save_collection(dir: String, collection: CollectionOut) -> Result<(), String> {
     // id may be "Group/stem" for grouped collections: use only the last segment as filename
     let stem = collection.id.rsplit('/').next().unwrap_or(&collection.id);
-    let base = if let Some(ref g) = collection.group {
-        Path::new(&dir).join(g)
-    } else {
-        Path::new(&dir).to_path_buf()
+    let file = format!("{}.yaml", super::paths::safe_name(stem)?);
+    let path = match collection.group {
+        Some(ref g) => super::paths::safe_join(&dir, g)?.join(file),
+        None => Path::new(&dir).join(file),
     };
-    let path = base.join(format!("{}.yaml", stem));
 
     let yaml = YamlCollection {
         name: collection.name,
@@ -1060,3 +1059,57 @@ pub fn save_collection(dir: String, collection: CollectionOut) -> Result<(), Str
     Ok(())
 }
 
+#[cfg(test)]
+mod save_path_tests {
+    use super::*;
+
+    /// Guarda en `<tmp>/collections` y dice si aparecio `pwned.yaml` fuera.
+    fn escapes(id: &str, group: Option<&str>) -> bool {
+        let base = std::env::temp_dir().join(format!("flux_save_{}", uuid::Uuid::new_v4()));
+        let dir = base.join("collections");
+        fs::create_dir_all(&dir).unwrap();
+        let _ = save_collection(dir.to_string_lossy().into_owned(), collection(id, group));
+        let escaped = base.join("pwned.yaml").exists();
+        fs::remove_dir_all(&base).ok();
+        escaped
+    }
+
+    fn collection(id: &str, group: Option<&str>) -> CollectionOut {
+        CollectionOut {
+            id: id.into(),
+            name: "x".into(),
+            description: None,
+            base_url: None,
+            auth: None,
+            headers: Default::default(),
+            scripts: None,
+            requests: vec![],
+            folders: vec![],
+            expanded: true,
+            group: group.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn id_cannot_leave_the_folder() {
+        assert!(!escapes("..\\pwned", None));
+        assert!(!escapes("../pwned", Some("..")));
+    }
+
+    #[test]
+    fn group_cannot_leave_the_folder() {
+        assert!(!escapes("pwned", Some("..")));
+    }
+
+    #[test]
+    fn grouped_collection_is_still_saved() {
+        let dir = std::env::temp_dir().join(format!("flux_save_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(dir.join("team")).unwrap();
+        let root = dir.to_string_lossy().into_owned();
+        save_collection(root.clone(), collection("team/api", Some("team"))).unwrap();
+        save_collection(root, collection("api", None)).unwrap();
+        let saved = dir.join("team/api.yaml").exists() && dir.join("api.yaml").exists();
+        fs::remove_dir_all(&dir).ok();
+        assert!(saved);
+    }
+}

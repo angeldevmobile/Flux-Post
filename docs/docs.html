@@ -1284,7 +1284,7 @@
               </tr>
               <tr>
                 <td>AI integration</td>
-                <td>Free tier included, or BYOK for unlimited</td>
+                <td>Your own Claude API key, no markup</td>
                 <td>Subscription or none</td>
               </tr>
               <tr>
@@ -1312,11 +1312,9 @@
                   d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
               </svg></span>
             <div class="callout-body">
-              <div class="callout-title">Free tier, or bring your own key</div>
-              <div class="callout-text">The beta includes 100 AI actions a month, relayed through a Flux proxy that
-                applies the quota and picks the model. Add your own Claude API key for unlimited use and full model
-                choice: it is never stored on any server, it lives only on your device, and calls then go straight to
-                Anthropic.</div>
+              <div class="callout-title">Bring your own key</div>
+              <div class="callout-text">The AI features use your own Claude API key. It is never stored on any server,
+                it lives only on your device, and calls go straight to Anthropic.</div>
             </div>
           </div>
 
@@ -1325,8 +1323,7 @@
             <li><strong>Frontend:</strong> React 18, TypeScript, Vite, Tailwind CSS v4, Zustand, Radix UI</li>
             <li><strong>Backend:</strong> Rust + Tauri 2.0, reqwest (HTTP engine), rusqlite (history)</li>
             <li><strong>Code editor:</strong> Monaco Editor with local workers, no CDN dependency</li>
-            <li><strong>AI:</strong> Anthropic Claude API, metered free tier or BYOK with Sonnet, Opus and Haiku
-              selectable</li>
+            <li><strong>AI:</strong> Anthropic Claude API with your own key, Sonnet, Opus and Haiku selectable</li>
           </ul>
         </section>
 
@@ -1412,7 +1409,7 @@
           <h2>Account</h2>
           <p>No account is needed. Choose <strong>Use Flux without an account</strong> on the first screen and
             everything local works: requests, collections, environments, scripts, tests, the mock server, load tests,
-            gRPC, WebSocket and SSE. An account adds cloud sync and the free AI tier; sign up with your email or GitHub
+            gRPC, WebSocket and SSE. An account adds cloud sync; sign up with your email or GitHub
             from Settings whenever you want. No credit card needed.</p>
 
           <h2>System requirements</h2>
@@ -1440,8 +1437,7 @@
             <li>The mock server, load tests, gRPC, WebSocket and SSE</li>
             <li>The CLI runner, which never needed an account</li>
           </ul>
-          <p>An account adds cloud sync and the free AI tier, which is metered per account and is why it needs one. The
-            AI also works without an account if you bring your own Claude API key, in
+          <p>An account adds cloud sync. The AI features do not need one: they use your own Claude API key, in
             <strong>Settings → AI &amp; Claude</strong>. You can sign in at any time from the avatar menu or from
             Settings, and nothing on this machine is lost when you do.
           </p>
@@ -1561,7 +1557,7 @@
 
           <h3>No account needed</h3>
           <p>Flux opens straight into the app with <strong>Use Flux without an account</strong>. Everything local works
-            without one; sign in later from Settings for cloud sync and the free AI tier.</p>
+            without one; sign in later from Settings for cloud sync.</p>
 
           <h3>Collections that live in your repo</h3>
           <p>Several collections folders can be open at once, so a collection can sit inside the repository whose API it
@@ -1613,16 +1609,9 @@ duration &lt; 500            <span class="token-cmt">// now works in all three</
             <a href="#" onclick="show('resp-tests');return false;">Tests</a> for the full syntax.
           </p>
 
-          <h3>AI without an API key</h3>
-          <p>Every signed-in account gets 100 AI actions a month, up to 20 a day, with nothing to
-            configure. Free-tier prompts are relayed through a small Flux proxy, which is how the quota is
-            applied at all; with your own key nothing is relayed and calls go straight from your machine to Anthropic.
-            <a href="#" onclick="show('settings-privacy');return false;">Privacy</a> spells out what each mode sends.
-          </p>
-          <p>Settings&nbsp;&rarr;&nbsp;AI&nbsp;&amp;&nbsp;Claude shows what you have spent this month and today, and a
-            toggle switches between the free tier and your own key without having to delete the key first. Hitting a
-            limit says which one and when it resets. The model selector is disabled on the free tier, which runs on a
-            fixed model, instead of accepting a choice that was silently ignored. See
+          <h3>Free AI tier (paused)</h3>
+          <p>This release introduced a free tier that relayed prompts through a Flux proxy. It is paused: the AI
+            features now work with your own Claude API key. See
             <a href="#" onclick="show('ai');return false;">AI &amp; Claude</a>.
           </p>
 
@@ -2979,7 +2968,8 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
 
           <h2>Secret variables</h2>
           <p>Mark a variable as <strong>Secret</strong> (lock icon) to mask its value in the UI. Secret variables are
-            stored in the OS keychain and excluded from exports and GitHub sync.</p>
+            stored in the app's local storage, without extra encryption, and are never part of a collection file, a share
+            link or GitHub Sync. If you sign in, environments sync to your account with their values, secrets included.</p>
         </section>
 
         <!-- ═══════════════ HISTORY ═══════════════ -->
@@ -3031,21 +3021,17 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
           <div class="page-eyebrow">Core Features</div>
           <h1 class="page-title">AI Features</h1>
           <p class="page-lead">Flux integrates Claude (Anthropic) to accelerate testing, debugging, and body authoring.
-            Free to try during the beta, or bring your own key for unlimited use.</p>
+            They work with your own Claude API key.</p>
 
           <h2>Setup</h2>
-          <p>Nothing to configure. During the beta, every signed-in account gets <strong>100 AI actions a month</strong>
-            (up to 20 a day) at no cost. On this free tier your prompts are relayed through Flux servers, which is how
-            the quota is applied, and the model is chosen for you.</p>
-          <p>For unlimited use, go to <strong>Settings → AI & Claude</strong>, paste your API key (starts with
-            <code>sk-ant-</code>), and select a model. Your key is stored only on your device, and AI calls then go
-            straight from your machine to Anthropic, never through Flux servers. Usage is billed by Anthropic on your
+          <p>Go to <strong>Settings → AI & Claude</strong>, paste your API key (starts with
+            <code>sk-ant-</code>), and select a model. Your key is stored only on your device, and AI calls go
+            straight from your machine to Anthropic, never through Flux servers. You do not need a Flux account. Usage is billed by Anthropic on your
             own account.
           </p>
 
           <h2>Available models</h2>
-          <p>Model selection applies when you use your own API key. On the free tier the model is chosen for you and
-            may change over time.</p>
+          <p>The model you select is used for every AI feature.</p>
           <table>
             <thead>
               <tr>
@@ -3455,6 +3441,12 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
                 <td>Target URL (environment variables resolved)</td>
                 <td>From active request</td>
               </tr>
+              <tr>
+                <td>Params, headers, auth, body</td>
+                <td>Sent as the Send button would, inherited settings and network options included. The pre-request
+                  script runs once before the test. Not sent if you change the URL to a different host</td>
+                <td>From active request</td>
+              </tr>
             </tbody>
           </table>
 
@@ -3462,11 +3454,12 @@ json.token != null        <span class="token-cmt">// fails</span></code></pre>
           <p>After the run completes, Flux shows:</p>
           <ul>
             <li><strong>Throughput</strong>, requests per second</li>
-            <li><strong>Success rate</strong>, percentage of 2xx responses</li>
-            <li><strong>P50 / P95 / P99 latency</strong>, percentile breakdown</li>
+            <li><strong>Error rate</strong>, percentage of 4xx and 5xx responses, timeouts and network errors</li>
+            <li><strong>P50 / P95 / P99 latency</strong>, measured until the body is fully received, over every response
+              including 4xx and 5xx</li>
             <li><strong>Latency histogram</strong>, bucketed bar chart (&lt;50ms, 50–100ms, 100–250ms, 250–500ms,
               500ms–1s, &gt;1s)</li>
-            <li><strong>Error count</strong>, total failed requests with status codes</li>
+            <li><strong>Error count</strong>, with a breakdown by status code, timeouts and network errors</li>
           </ul>
 
           <div class="callout warn">
@@ -4193,10 +4186,8 @@ flux run ./my-api --bail</code></pre>
             <div class="callout-body">
               <div class="callout-title">Your requests go straight to the target API</div>
               <div class="callout-text">Flux never proxies, logs or stores the requests you send. Every one goes
-                directly from your machine to the target API. The single exception is the free AI tier: when you have
-                no API key of your own, the AI prompt (which for debug assist includes part of the response you are
-                inspecting) is relayed through a Flux proxy so the quota can be applied. With your own key nothing is
-                relayed. See <a href="#" onclick="show('ai');return false;">AI Features</a>.</div>
+                directly from your machine to the target API. AI prompts, which for debug assist include
+                part of the response you are inspecting, go straight to Anthropic with your own key. See <a href="#" onclick="show('ai');return false;">AI Features</a>.</div>
             </div>
           </div>
         </section>
@@ -4206,8 +4197,8 @@ flux run ./my-api --bail</code></pre>
           <div class="page-eyebrow">Settings</div>
           <h1 class="page-title">Terms of Service</h1>
           <p class="page-lead">Flux is free and open source under the MIT licence. These terms cover the parts that are
-            not simply the software on your machine: the optional account, cloud sync and the AI free tier.</p>
-          <p><strong>Last updated:</strong> 10 September 2026</p>
+            not simply the software on your machine: the optional account, cloud sync and the AI features.</p>
+          <p><strong>Last updated:</strong> 27 December 2026</p>
 
           <h2>The software</h2>
           <p>Flux is released under the <a href="https://github.com/angeldevmobile/Flux-Post/blob/main/LICENSE"
@@ -4224,8 +4215,7 @@ flux run ./my-api --bail</code></pre>
             for what happens under your account.</p>
           <p>You can delete your account at any time from <strong>Settings &rarr; Data &amp; Privacy</strong>. Deleting
             it removes what is stored on the server; whatever is already on your machine stays there.</p>
-          <p>An account may be suspended if it is used to attack the service, to get around the AI limits, or to do
-            something illegal. Where it is reasonable to do so, you will be told why first.</p>
+          <p>An account may be suspended if it is used to attack the service or to do something illegal. Where it is reasonable to do so, you will be told why first.</p>
 
           <h2>Cloud sync</h2>
           <p>Sync is opt-in. When it is on, your collections, environments, request history and app settings are stored
@@ -4240,18 +4230,11 @@ flux run ./my-api --bail</code></pre>
             one in plain text.</p>
 
           <h2>The AI features</h2>
-          <p>Flux can use Claude, from Anthropic, in two ways:</p>
-          <ul>
-            <li><strong>With your own API key.</strong> Requests go from your machine straight to Anthropic. The key
-              never leaves your device and never reaches the Flux servers. Your relationship for that use is with
-              Anthropic, under their terms.</li>
-            <li><strong>With the free tier</strong>, which needs an account. Prompts are relayed through a Flux proxy,
-              which is what applies the per-account limit, and then on to Anthropic.</li>
-          </ul>
-          <p>The free tier is a beta courtesy with a monthly and a daily limit, both shown in <strong>Settings &rarr;
-              AI &amp; Claude</strong>. Those limits can change, and the free tier can be reduced or withdrawn, without
-            notice. If you depend on the AI features, use your own API key.</p>
-          <p>Whichever route you use, what you send reaches Anthropic and is subject to their terms and their policies.
+          <p>Flux can use Claude, from Anthropic, with your own API key. Requests go from your machine straight to
+            Anthropic. The key never leaves your device except to authenticate with Anthropic, and never reaches the
+            Flux servers. Your relationship for that use is with Anthropic, under their terms, and they bill it to your
+            account.</p>
+          <p>What you send reaches Anthropic and is subject to their terms and their policies.
             Do not send anything through the AI features that you are not allowed to share with a third party.</p>
 
           <h2>Acceptable use</h2>

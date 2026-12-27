@@ -722,22 +722,19 @@ export function ResponsePanel() {
               {aiResult}
             </pre>
           )}
-          {/* El tier gratuito se autentica contra el proxy con el token de
-              sesion de Supabase (ver aiAuth en lib/tauri.ts), asi que sin cuenta
-              solo queda la clave propia. Antes daba igual porque no se podia
-              entrar sin sesion; ahora si, y ofrecer un boton que va a fallar es
-              peor que decir lo que falta. Que los creditos se agoten es otro
-              caso distinto y lo cubre handleQuotaError. */}
+          {/* Sin clave propia no hay IA mientras el tier gratuito este en pausa
+              (lib/freeTier.ts). Ofrecer un boton que va a fallar es peor que
+              decir lo que falta. */}
           {!aiAvailable ? (
             <div className="flex items-center gap-2">
               <span className="flex-1 text-[11px]" style={{ color: "var(--color-fg-4)" }}>
-                Sign in for the free AI tier, or add your own Claude API key.
+                Generate tests and debug errors with your own Claude API key.
               </span>
               <button
-                onClick={() => useNavStore.getState().navigate("settings")}
+                onClick={() => useNavStore.getState().openAiSettings()}
                 className="flex items-center justify-center rounded-md text-[11px] transition-opacity hover:opacity-80 shrink-0"
                 style={{ height: 28, padding: "0 10px", background: "var(--color-card)", border: "1px solid var(--color-border)", color: "var(--color-fg-2)" }}>
-                Open Settings
+                Set up AI
               </button>
             </div>
           ) : (

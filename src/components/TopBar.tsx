@@ -347,7 +347,7 @@ function UserAvatar({ user, onNavigate }: { user: import("@supabase/supabase-js"
               <span className="text-[13px] font-semibold truncate" style={{ color: "var(--color-fg)" }}>{name}</span>
               {email && <span className="text-[11px] truncate" style={{ color: "var(--color-fg-3)" }}>{email}</span>}
               {!signedIn && (
-                <span className="text-[11px]" style={{ color: "var(--color-fg-4)" }}>Sync and free AI are off</span>
+                <span className="text-[11px]" style={{ color: "var(--color-fg-4)" }}>Cloud sync is off</span>
               )}
             </div>
           </div>

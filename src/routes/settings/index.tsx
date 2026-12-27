@@ -10,6 +10,8 @@ import { useSettingsStore } from "@/stores/settings";
 import { Dropdown } from "@/components/Dropdown";
 import { clearHistory, getHistory, pruneHistory, exportDataAsJson, getAllCookies, deleteCookie, clearCookies, fetchAiQuota, type CookieEntry, type AiQuota } from "@/lib/tauri";
 import { APP_VERSION } from "@/lib/version";
+import { FREE_AI_TIER } from "@/lib/freeTier";
+import { useNavStore } from "@/stores/nav";
 import { toast } from "sonner";
 import { useUserStore } from "@/stores/user";
 import { clearRemoteHistory, pruneRemoteHistory } from "@/lib/sync";
@@ -153,8 +155,9 @@ function AiSection() {
   const tokenLimit = 100000;
   const tokenPct = Math.min(100, (s.tokensUsed / tokenLimit) * 100).toFixed(1);
 
-  // Sin key propia, o con el toggle apagado, se usa el tier gratuito.
-  const onFreeTier = !s.claudeApiKey || !s.useOwnKey;
+  // Sin key propia, o con el toggle apagado, se usa el tier gratuito (si no
+  // esta en pausa).
+  const onFreeTier = FREE_AI_TIER && (!s.claudeApiKey || !s.useOwnKey);
   const [quota, setQuota] = useState<AiQuota | null>(null);
 
   useEffect(() => {
@@ -203,7 +206,7 @@ function AiSection() {
               Your API key is stored locally on this device
             </span>
             <span className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>
-              It's never sent to our servers. With your own key, AI requests go from this device straight to Anthropic. Without one, the free tier routes them through Flux servers instead.
+              AI features need your own key. It's never sent to our servers: AI requests go from this device straight to Anthropic, which bills them to your account.
             </span>
             <button onClick={openAnthropicConsole}
               className="flex items-center gap-1 mt-1 self-start transition-opacity hover:opacity-70"
@@ -254,7 +257,7 @@ function AiSection() {
         <SettingRow
           label="Use my own API key"
           description={s.claudeApiKey
-            ? "Off: use the free tier instead, and your key stays saved."
+            ? "Off: AI features are disabled, and your key stays saved."
             : "Add a key above to enable this."}>
           <Toggle
             checked={s.useOwnKey && !!s.claudeApiKey}
@@ -353,7 +356,7 @@ function AiSection() {
           {onFreeTier && (
             <span className="text-[11px] leading-relaxed" style={{ color: "var(--color-fg-4)" }}>
               {quota
-                ? "Beta until Dec 31, 2026. Add your own Claude API key above for unlimited use. Your prompts then go straight to Anthropic, never through our servers."
+                ? "Add your own Claude API key above for unlimited use. Your prompts then go straight to Anthropic, never through our servers."
                 : "Sign in to use the free AI tier, or add your own Claude API key above."}
             </span>
           )}
@@ -819,7 +822,7 @@ function PrivacySection() {
           <div className="flex items-center gap-4 px-4" style={{ height: 56, borderBottom: "1px solid #EF444420" }}>
             <div className="flex flex-col gap-0.5 flex-1">
               <span className="text-[13px] font-medium" style={{ color: "var(--color-fg)" }}>Using Flux without an account</span>
-              <span className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>Cloud sync and the free AI tier are off. Everything on this device keeps working.</span>
+              <span className="text-[11px]" style={{ color: "var(--color-fg-3)" }}>Cloud sync is off. Everything on this device keeps working.</span>
             </div>
             <button
               onClick={async () => {
@@ -1317,7 +1320,10 @@ function CliSection() {
 /*     ROOT     */
 
 export function SettingsRoute() {
-  const [section, setSection] = useState<Section>("general");
+  const [section, setSection] = useState<Section>(
+    () => useNavStore.getState().pendingAiSettings ? "ai" : "general",
+  );
+  useEffect(() => { useNavStore.getState().clearAiSettings(); }, []);
 
   return (
     <div className="flex flex-1 h-full overflow-hidden">

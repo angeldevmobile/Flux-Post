@@ -102,7 +102,7 @@ export function MockRoute() {
   }
 
   async function generateBody(ep: MockEndpoint) {
-    if (!aiAvailable) { toast.error("Sign in to use the free AI tier, or add your own key in Settings → AI & Claude"); return; }
+    if (!aiAvailable) { toast.error("Add your own Claude API key in Settings → AI & Claude"); return; }
     setAiLoading(prev => ({ ...prev, [ep.id]: true }));
     try {
       const prompt = `Generate a realistic JSON response body for a ${ep.method} ${ep.path} endpoint that returns status ${ep.status}. Return only the JSON object, no explanation.`;
@@ -185,7 +185,7 @@ export function MockRoute() {
           <div className="flex items-start gap-2 rounded-lg px-3 py-2.5" style={{ background: "#F59E0B10", border: "1px solid #F59E0B30" }}>
             <AlertCircle size={13} style={{ color: "#F59E0B", marginTop: 1, flexShrink: 0 }} />
             <span className="text-[12px]" style={{ color: "#F59E0B" }}>
-              Sign in to use the free AI tier, or add your own Claude API key in Settings → AI &amp; Claude, to generate response bodies.
+              Add your own Claude API key in Settings → AI &amp; Claude to generate response bodies.
             </span>
           </div>
         )}

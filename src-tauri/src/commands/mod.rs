@@ -4,6 +4,7 @@ pub mod cli;
 pub mod grpc;
 pub mod collections;
 pub mod cookies;
+pub mod paths;
 pub mod history;
 pub mod http;
 pub mod loadtest;

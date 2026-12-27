@@ -94,7 +94,7 @@ export async function runCollectionRequest(
   let scriptHeaders: Record<string, string> = {};
   const scriptFailures: TestResult[] = [];
   if (pre?.trim()) {
-    const mutations = runPreRequestScript(pre, currentVars());
+    const mutations = await runPreRequestScript(pre, currentVars());
     scriptHeaders = mutations.headers;
     writeEnv(mutations.envVars);
     // Un script roto sale como assertion fallada, no como una linea de consola
@@ -124,7 +124,7 @@ export async function runCollectionRequest(
   const post = inherited?.scripts?.postResponse ?? request.scripts?.postResponse;
   let scriptTests: TestResult[] = [];
   if (post?.trim()) {
-    const mutations = runPostResponseScript(
+    const mutations = await runPostResponseScript(
       post,
       {
         status: response.status,

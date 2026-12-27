@@ -52,7 +52,7 @@ fn resolve_auth(api_key: String, auth_token: Option<String>) -> Result<AiAuth, S
     }
     match auth_token.filter(|t| !t.is_empty()) {
         Some(token) => Ok(AiAuth::Free(token)),
-        None => Err("Sign in to use the free AI tier, or add your own Claude API key in Settings → AI & Claude.".to_string()),
+        None => Err("Add your own Claude API key in Settings → AI & Claude to use the AI features.".to_string()),
     }
 }
 

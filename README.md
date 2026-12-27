@@ -103,10 +103,10 @@ Define endpoints with their status, body and delay, press Start, and `http://loc
 - Download: time to receive the full response body after headers
 - Proportional bar chart with exact millisecond values
 
-### AI (free tier included, or bring your own key)
-Flux opens and works without an account: requests, collections, environments, scripts, tests, the mock server, load tests, gRPC, WebSocket and SSE are all local. An account adds cloud sync and the free AI tier, and you can sign in later from Settings. With your own Claude key the AI works without an account too.
+### AI (bring your own key)
+Flux opens and works without an account: requests, collections, environments, scripts, tests, the mock server, load tests, gRPC, WebSocket and SSE are all local. An account adds cloud sync, and you can sign in later from Settings.
 
-During the beta every signed-in account gets 100 AI actions a month, up to 20 a day, with nothing to configure. On the free tier prompts are relayed through a Flux proxy, which is how the quota is applied. Add your own Claude API key for unlimited use: it never leaves your device and calls go straight to Anthropic.
+The AI features use your own Claude API key, added in Settings, AI and Claude, and need no Flux account. The key is stored on your device and never sent to Flux servers: calls go straight to Anthropic, which bills them to your account.
 
 - Generate test assertions from any response
 - Debug assist on 4xx/5xx errors: Flux-aware analysis with structured explanation (what, cause, steps) and one-click Apply fixes. Suggested headers, params, or body values are applied directly to the request without leaving the panel
@@ -145,7 +145,7 @@ Download the latest release from the [Releases page](https://github.com/angeldev
 1. **Send a request**: type a URL in the top bar, pick a method, press `Ctrl+Enter`.
 2. **Save to a collection**: click the `+` in the sidebar to organize requests in folders.
 3. **Use environment variables**: go to Environments and add `{{BASE_URL}}` style variables to reuse across requests.
-4. **Try the AI features**: they work out of the box on the free tier. For unlimited use, add your own Claude API key in Settings, AI and Claude.
+4. **Try the AI features**: add your own Claude API key in Settings, AI and Claude.
 5. **Import existing work**: import a Postman collection, OpenAPI spec, or cURL command from the sidebar import button.
 6. **Mock an API**: go to Mock Server, add endpoints, hit Start. Your local server is live on `http://localhost:3001`.
 7. **Stress-test an endpoint**: go to Load Test, set total requests and concurrency, hit Run.

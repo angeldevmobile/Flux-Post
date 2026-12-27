@@ -16,7 +16,7 @@ export function handleQuotaError(e: unknown): boolean {
 
   const action = {
     label: "Settings",
-    onClick: () => useNavStore.getState().navigate("settings"),
+    onClick: () => useNavStore.getState().openAiSettings(),
   };
   const byok = "Add your own Claude API key for unlimited use.";
 

@@ -9,9 +9,13 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      // Monaco no importa el `dompurify` de npm sino una copia propia dentro de
+      // su paquete, con avisos de seguridad abiertos. El `overrides` de
+      // package.json calla a `npm audit` pero no toca esa copia; esto si.
+      { find: /^\.\/dompurify\/dompurify\.js$/, replacement: "dompurify" },
+    ],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`

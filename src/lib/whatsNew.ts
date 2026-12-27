@@ -33,7 +33,7 @@ export const RELEASES: Release[] = [
     title: "No account needed, and collections that live in your repo",
     major: true,
     points: [
-      "Flux opens without an account. Requests, collections, environments, scripts, tests, the mock server, load tests, gRPC, WebSocket and SSE are all local. Sign in later from Settings for cloud sync and the free AI tier.",
+      "Flux opens without an account. Requests, collections, environments, scripts, tests, the mock server, load tests, gRPC, WebSocket and SSE are all local. Sign in later from Settings for cloud sync.",
       "Several collections folders can be open at once, so a collection can live inside the repository whose API it tests and be branched and reviewed with the code.",
       "Auth, headers and scripts can be set once on a collection or folder, and every request inside inherits them. Click the shield next to it in the sidebar.",
       "Right-click a collection, folder or request to rename, create, duplicate, move or delete it.",
@@ -57,11 +57,11 @@ export const RELEASES: Release[] = [
   {
     version: "0.2.0",
     date: "2026-08-17",
-    title: "Free AI tier, collections that keep everything, one assertion engine",
+    title: "Collections that keep everything, one assertion engine",
     major: true,
     action: { label: "Open AI settings", route: "settings" },
     points: [
-      "AI is now free to try: 100 actions a month, up to 20 a day, no API key and no setup. Your own key still works as before, unlimited and going straight from your machine to Anthropic.",
+      "The free AI tier introduced here is paused. AI features work with your own Claude API key, going straight from your machine to Anthropic.",
       "Collections now save the whole request: auth, query params, pre and post-request scripts, extractors, GraphQL and form bodies. Reopening a request gives back what you built.",
       "The app, the collection runner and the CLI now share one assertion engine, so the same assertion means the same thing everywhere.",
       "The CLI now runs pre and post-request scripts, so collections that authenticate through a script work in CI instead of being skipped.",

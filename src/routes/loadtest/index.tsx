@@ -2,10 +2,12 @@ import { useState, useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Play, Square, BarChart2, Zap, AlertCircle, TrendingUp } from "lucide-react";
 import { runLoadTest } from "@/lib/tauri";
-import type { LoadTestResult, LoadTestProgress } from "@/lib/tauri";
+import type { HttpRequest, LoadTestResult, LoadTestProgress } from "@/lib/tauri";
 import { useRequestStore } from "@/stores/request";
 import { HTTP_METHODS } from "@/lib/methods";
 import { useEnvironmentStore } from "@/stores/environment";
+import { prepareActiveRequest, sameOrigin } from "@/lib/activeRequest";
+import { networkOptions } from "@/lib/networkOptions";
 
 const LATENCY_BUCKETS = [
   { label: "< 50ms",    max: 50 },
@@ -15,10 +17,6 @@ const LATENCY_BUCKETS = [
   { label: "500ms–1s",  max: 1000 },
   { label: "> 1s",      max: Infinity },
 ];
-
-function interpolateEnv(text: string, vars: Record<string, string>): string {
-  return text.replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? `{{${k}}}`);
-}
 
 function StatCard({ label, value, sub, color }: { label: string; value: string; sub?: string; color?: string }) {
   return (
@@ -33,15 +31,17 @@ function StatCard({ label, value, sub, color }: { label: string; value: string; 
 
 export function LoadTestRoute() {
   const { url: storeUrl, method: storeMethod } = useRequestStore();
-  const { environments, activeId, globalVariables } = useEnvironmentStore();
-  const activeEnv = environments.find(e => e.id === activeId);
-  const allVars: Record<string, string> = { ...globalVariables, ...(activeEnv?.variables ?? {}) };
+  const { resolveVariable } = useEnvironmentStore();
 
-  const [url, setUrl] = useState(() => interpolateEnv(storeUrl, allVars) || "");
+  const [url, setUrl] = useState(storeUrl);
   const [method, setMethod] = useState(storeMethod || "GET");
   const [total, setTotal] = useState(100);
   const [concurrency, setConcurrency] = useState(10);
   const [timeoutMs, setTimeoutMs] = useState(5000);
+
+  // Con otro host no se manda nada de la peticion activa: serian sus
+  // credenciales viajando a un servidor que no es el suyo.
+  const linked = !!storeUrl && sameOrigin(resolveVariable(url.trim()), resolveVariable(storeUrl));
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<LoadTestProgress | null>(null);
@@ -68,15 +68,16 @@ export function LoadTestRoute() {
     unlisten.current = unsub;
 
     try {
-      const res = await runLoadTest({
-        method,
-        url: url.trim(),
-        headers: {},
-        total,
-        concurrency,
-        timeoutMs,
-      });
-      setResult(res);
+      let request: HttpRequest = { method, url: resolveVariable(url.trim()), headers: {} };
+      if (linked) {
+        const prepared = await prepareActiveRequest({ method, url: url.trim() });
+        // Sin lo que el script iba a poner, la prueba mediria otra cosa.
+        if (prepared.preScriptError) {
+          throw new Error(`Pre-request script failed: ${prepared.preScriptError}`);
+        }
+        request = prepared.request;
+      }
+      setResult(await runLoadTest({ ...request, ...networkOptions(), timeoutMs }, total, concurrency));
     } catch (e) {
       setError(String(e));
     } finally {
@@ -132,6 +133,14 @@ export function LoadTestRoute() {
               style={{ height: 34, background: "var(--color-bg)", border: "1px solid var(--color-border)", color: "var(--color-fg)", fontFamily: "Geist Mono, monospace" }}
             />
           </div>
+
+          {storeUrl && url.trim() && (
+            <span className="text-[11px]" style={{ color: linked ? "var(--color-fg-4)" : "#F59E0B" }}>
+              {linked
+                ? "Sends the active request's params, headers, auth and body. Its pre-request script runs once, before the test."
+                : "Different host from the active request: sent without its params, headers, auth or body."}
+            </span>
+          )}
 
           {/* Params row */}
           <div className="flex gap-3 flex-wrap">
@@ -204,6 +213,22 @@ export function LoadTestRoute() {
               <StatCard label="Max" value={`${result.maxMs}ms`} color={result.maxMs > 2000 ? "#EF4444" : "var(--color-fg)"} />
               <StatCard label="Throughput" value={`${result.throughput.toFixed(1)}`} sub="req/s" color="var(--color-accent)" />
               <StatCard label="Errors" value={`${result.errors}`} color={result.errors > 0 ? "#EF4444" : "#22C55E"} />
+            </div>
+
+            {/* Desglose: un 100 % de 401 y un 100 % de timeouts se arreglan distinto */}
+            <div className="flex flex-wrap gap-2">
+              {[
+                ...Object.entries(result.statusCounts).map(([code, n]) => ({
+                  label: `HTTP ${code}`, n, bad: Number(code) >= 400,
+                })),
+                { label: "Timeout", n: result.timeouts, bad: true },
+                { label: "Network error", n: result.networkErrors, bad: true },
+              ].filter(x => x.n > 0).map(x => (
+                <span key={x.label} className="rounded px-2 py-1 text-[11px]"
+                  style={{ fontFamily: "Geist Mono, monospace", background: "var(--color-card)", border: "1px solid var(--color-border)", color: x.bad ? "#EF4444" : "#22C55E" }}>
+                  {x.label}: {x.n}
+                </span>
+              ))}
             </div>
 
             {/* Histogram */}
